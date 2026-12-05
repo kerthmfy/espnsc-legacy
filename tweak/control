@@ -9,6 +9,6 @@ Section: Tweaks
 Depends: mobilesubstrate, preferenceloader
 Replaces: dev.kerthmfy.espnrevival (<< 0.9.0)
 Conflicts: dev.kerthmfy.espnrevival
-Homepage: https://github.com/kerthmfy/espnsc-legacy
+Homepage: https://github.com/kerthmfy/respn
 Icon: file:///Library/RESPN/logo.png
 Tag: purpose::extension

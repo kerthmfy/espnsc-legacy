@@ -7,4 +7,4 @@ packages/
 *.deb
 
 # The second checkout of this repo, if it is ever cloned in place again.
-espnsc-legacy/
+respn/
