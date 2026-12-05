@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
 """Draw the ESPN Revival tweak logo.
 
-The ScoreCenter 3.2 app icon (Payload/ScoreCenter.app/Icon@2x.png) is a
-maroon-to-red square: the white ESPN wordmark across the top, and below it a
-score panel made of LED dots. This draws the tweak's mark in the same language
--- wordmark on top, a real dot board under it, the same oxblood field and the
-same faint diagonal hatch the app's background uses -- with "3.2", the build
-being revived, lit up on the board.
+The ScoreCenter 3.2 app icon is a maroon-to-red square with an LED score panel
+on it. This draws the tweak's own mark in that language -- a dot board spelling
+**SC**, a dot heart beneath it, the same oxblood field and the same faint
+diagonal hatch the app's background uses -- with no type on it at all: no ESPN
+wordmark (the tweak is not ESPN) and no caption of its own.
+
+The letters are drawn from hand-set dot matrices, not sampled from a font: a
+nine-dot-tall face reads as a scoreboard at 60 px, where a downsampled
+typeface turns to mush.
 
 Run from this directory:
 
     python3 make_logo.py
 
-Writes logo-1024.png plus the sizes an icon needs. Pillow and system fonts only:
-the board is a genuine dot grid sampled from a coverage mask, not a texture.
+Writes logo-1024.png plus the sizes an icon needs. Pillow only: the board is a
+genuine dot grid lit cell by cell, not a texture.
 """
 
 import os
@@ -23,22 +26,45 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 HERE = os.path.dirname(os.path.abspath(__file__))
 SIZE = 1024
 
-IMPACT = "/System/Library/Fonts/Supplemental/Impact.ttf"
-# The board needs open counters to survive being cut into 14 rows of dots;
-# SF's regular weight reads there where a heavy display face turns to mush.
-DOT_FONT = "/System/Library/Fonts/SFNS.ttf"
-HELVETICA_NEUE = "/System/Library/Fonts/HelveticaNeue.ttc"
-HELVETICA_BOLD = "/System/Library/Fonts/Helvetica.ttc"
 
 TOP = (52, 7, 9)        # oxblood, top edge
 MID = (156, 15, 18)     # the red the icon glows to
 BOTTOM = (88, 7, 9)
 DOT_ON = (255, 231, 232)
 DOT_OFF = (92, 17, 19)
-SKEW = -0.16            # the italic lean the brand type has
 
-# What the LED board spells: the ScoreCenter initials, lit like a score bug.
-BOARD = "SC"
+# Each glyph is a 5x7 scoreboard bitmap, doubled before it is lit so its
+# strokes are two dots wide and stay on the grid: "1" lit, "0" an unlit dot,
+# " " no dot at all.
+GLYPHS = {
+    "S": ["01111",
+          "11000",
+          "11000",
+          "01110",
+          "00111",
+          "00011",
+          "11110"],
+    "C": ["01111",
+          "11110",
+          "11100",
+          "11100",
+          "11100",
+          "11110",
+          "01111"],
+}
+
+# The heart under the initials: this is a revival, and the board has room for
+# it. Twelve dots wide, ten tall, on the same pitch as the letters.
+HEART = [" 1111  1111 ",
+         "111111111111",
+         "111111111111",
+         "111111111111",
+         "111111111111",
+         " 1111111111 ",
+         "  11111111  ",
+         "   111111   ",
+         "    1111    ",
+         "     11     "]
 
 
 def vertical_gradient(size, top, mid, bottom):
@@ -74,71 +100,15 @@ def font(path, size, index=0):
         return ImageFont.load_default()
 
 
-def skew_mask(mask, amount=SKEW):
-    return mask.transform((SIZE, SIZE), Image.AFFINE,
-                          (1, amount, -amount * SIZE * 0.42, 0, 1, 0),
-                          resample=Image.BICUBIC)
+def light(base, matrix, pitch, ox, oy, blur=0.22, on=95):
+    """Light a dot board: `matrix` rows of "1", "0" and " " on `pitch`.
 
-
-def wordmark(base, text, top, box_height, color=(255, 255, 255)):
-    """Solid italic wordmark, the way the app icon sets ESPN across its top."""
-    d = ImageDraw.Draw(base)
-    f = font(IMPACT, int(box_height))
-    tw, th = d.textbbox((0, 0), text, font=f)[2:]
-    x = (SIZE - tw) / 2
-    wm = Image.new("L", (SIZE, SIZE), 0)
-    ImageDraw.Draw(wm).text((x, top), text, font=f, fill=255)
-    wm = skew_mask(wm)
-    white = Image.new("RGBA", (SIZE, SIZE), color + (255,))
-    base.paste(white, (0, 0), wm)
-    return wm
-
-
-def glyph_cells(ch, rows, cell):
-    """One character as a small coverage grid, cells square, ready to light."""
-    if ch == ".":
-        # A real LED board puts a single dot on the baseline, not a fat square
-        # the way Impact draws a period at this size.
-        g = Image.new("L", (1, rows), 0)
-        for row in range(rows - 2, rows):
-            g.putpixel((0, row), 255)
-        return g
-
-    big = Image.new("L", (SIZE, SIZE), 0)
-    bd = ImageDraw.Draw(big)
-    f = font(DOT_FONT, int(rows * cell * 1.7))
-    bd.text((SIZE / 4, SIZE / 4), ch, font=f, fill=255)
-    big = skew_mask(big)
-    box = big.getbbox()
-    if not box:
-        return None
-    ch_img = big.crop(box)
-    cols = max(1, int(round(ch_img.width / ch_img.height * rows)))
-    return ch_img.resize((cols, rows), Image.LANCZOS)
-
-
-def dot_board(base, text, box, rows, tracking=0.5):
-    """Light up a dot grid wherever the glyphs cover it -- an LED scoreboard."""
-    x0, y0, x1, y1 = box
-    cell = (y1 - y0) / rows
-
-    # Each character gets its own aligned cell grid, joined with a gap of about
-    # half a cell, so digits never run together the way a single mask would.
-    glyphs = [g for g in (glyph_cells(ch, rows, cell) for ch in text) if g]
-    gap = max(3, int(round(tracking * 5)))
-    cols = sum(g.width for g in glyphs) + gap * (len(glyphs) - 1)
-    cov = {}
-    x = 0
-    for g in glyphs:
-        for row in range(rows):
-            for col in range(g.width):
-                cov[(x + col, row)] = g.getpixel((col, row))
-        x += g.width + gap
-
-    grid_w, grid_h = cols * cell, rows * cell
-    ox = x0 + ((x1 - x0) - grid_w) / 2
-    oy = y0 + ((y1 - y0) - grid_h) / 2
-    r = cell * 0.40
+    `ox` and `oy` are the top-left corner of the grid, so a caller can put two
+    boards on one pitch and have their dots land on the same lattice.
+    """
+    rows = len(matrix)
+    cols = max(len(row) for row in matrix)
+    r = pitch * 0.40
 
     lit = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
     lit_d = ImageDraw.Draw(lit)
@@ -149,30 +119,73 @@ def dot_board(base, text, box, rows, tracking=0.5):
 
     for row in range(rows):
         for col in range(cols):
-            cx = ox + col * cell + cell / 2
-            cy = oy + row * cell + cell / 2
-            if cov.get((col, row), 0) > 90:
+            state = matrix[row][col] if col < len(matrix[row]) else " "
+            if state == " ":
+                continue
+            cx = ox + col * pitch + pitch / 2
+            cy = oy + row * pitch + pitch / 2
+            if state == "1":
                 halo_d.ellipse([cx - r * 1.35, cy - r * 1.35, cx + r * 1.35, cy + r * 1.35],
-                               fill=DOT_ON + (42,))
+                               fill=DOT_ON + (on,))
                 lit_d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=DOT_ON + (255,))
             else:
                 off_d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=DOT_OFF + (135,))
 
     base.alpha_composite(off)
-    base.alpha_composite(halo.filter(ImageFilter.GaussianBlur(cell * 0.22)))
+    base.alpha_composite(halo.filter(ImageFilter.GaussianBlur(pitch * blur)))
     base.alpha_composite(lit)
 
 
-def caption(base, text, top, size, tracking=0.34):
-    d = ImageDraw.Draw(base)
-    f = font(HELVETICA_NEUE, size, index=1)  # Helvetica Neue Bold
-    gap = size * tracking
-    widths = [d.textbbox((0, 0), ch, font=f)[2] for ch in text if ch != " "]
-    total = sum(widths) + gap * (len(widths) - 1)
-    x = (SIZE - total) / 2
-    for ch, w in zip([c for c in text if c != " "], widths):
-        d.text((x, top), ch, font=f, fill=(255, 255, 255, 240))
-        x += w + gap
+def expand(matrix, k=2):
+    """Repeat every dot k times on both axes: one matrix cell becomes k x k."""
+    out = []
+    for row in matrix:
+        wide = "".join(ch * k for ch in row)
+        for _ in range(k):
+            out.append(wide)
+    return out
+
+
+def board(base, text, ox, oy, pitch, gap=2):
+    """The initials side by side on one pane, so both share a single pitch."""
+    glyphs = [expand(GLYPHS[ch]) for ch in text if ch in GLYPHS]
+    if not glyphs:
+        return
+    rows = len(glyphs[0])
+    blank = "0" * gap
+    joined = [blank.join(g[row] for g in glyphs) for row in range(rows)]
+    light(base, joined, pitch, ox, oy, blur=0.20)
+
+
+def pane(text, gap=2):
+    """The initials as one dot matrix, ready to measure or to light."""
+    glyphs = [expand(GLYPHS[ch]) for ch in text if ch in GLYPHS]
+    if not glyphs:
+        return []
+    blank = "0" * gap
+    return [blank.join(g[row] for g in glyphs) for row in range(len(glyphs[0]))]
+
+
+def lit_centroid(matrix):
+    """The mean column of the lit dots, kept for reference when tuning."""
+    total = 0.0
+    count = 0
+    for row in matrix:
+        for col, state in enumerate(row):
+            if state == "1":
+                total += col + 0.5
+                count += 1
+    return (total / count) if count else 0.0
+
+
+def pane_ox(matrix, pitch):
+    """The x that puts a board on the canvas centre line.
+
+    Measured on the board's own width, not on a guessed one: the pane is as
+    wide as its matrix, so the mark's outer edges end up equally far from the
+    centre line.
+    """
+    return (SIZE - len(matrix[0]) * pitch) // 2
 
 
 def build():
@@ -187,9 +200,18 @@ def build():
         hd.line([(i, 0), (i + SIZE, SIZE)], fill=(255, 255, 255, 8), width=2)
     base.alpha_composite(hatch)
 
-    wordmark(base, "ESPN", top=104, box_height=186)
-    dot_board(base, BOARD, (96, 384, SIZE - 96, 756), rows=12)
-    caption(base, "REVIVAL", 792, 72)
+    # One panel, one pitch: the letters and the heart sit on the same lattice,
+    # each centred on the canvas line by its own width, with every dot landing
+    # on a whole pixel.
+    pitch = 34
+    letters, heart = pane("SC"), HEART
+    letters_h = len(letters) * pitch
+    heart_h = len(heart) * pitch
+    gap = 2 * pitch
+    top = (SIZE - (letters_h + gap + heart_h)) // 2
+    board(base, "SC", pane_ox(letters, pitch), top, pitch)
+    light(base, heart, pitch, pane_ox(heart, pitch), top + letters_h + gap,
+          blur=0.24, on=110)
 
     edge = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
     ImageDraw.Draw(edge).rounded_rectangle([2, 2, SIZE - 3, SIZE - 3], radius=186,

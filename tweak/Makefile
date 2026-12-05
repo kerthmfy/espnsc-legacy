@@ -6,7 +6,7 @@ include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = ESPNRevival
 ESPNRevival_FILES = Tweak.xm
-ESPNRevival_FRAMEWORKS = Foundation UIKit
+ESPNRevival_FRAMEWORKS = Foundation UIKit CoreGraphics
 # -marm is REQUIRED, not an optimisation choice.
 #
 # With the modern Xcode toolchain, a plain armv7 dylib is compiled Thumb-2 but

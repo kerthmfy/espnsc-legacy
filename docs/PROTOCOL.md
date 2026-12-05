@@ -502,3 +502,59 @@ clang -fobjc-arc -framework Foundation tests/router_test.m -o /tmp/rt && /tmp/rt
 `capture/capture.py` writes `<league>.json` plus `summary.txt` with sizes, event
 counts and the required-header check, so a league that starts 403ing is obvious
 in a diff.
+
+## Pages the tweak draws itself
+
+ESPN replaced four of the app's pages with 2026 pages a 2011 web view cannot
+draw, and one tab with a sign-in wall. Each is answered from ESPN's own JSON,
+measured on the device on 2026-12-06.
+
+### RECAP, STATS and PREVIEW
+
+STATS asks `m.espn.com/<league>/gamecast?gameId=…&gcSection=boxscore`; RECAP and
+PREVIEW ask the same URL with **no `gcSection` at all**, so the URL cannot tell
+them apart. The game's own `status.type.state` does: `pre` is the preview,
+anything else the recap. Before 0.7.1 a scheduled game drew its preview under a
+RECAP bar. The payload is
+`site.api.espn.com/apis/site/v2/sports/<sport>/summary?event=<id>`.
+
+### Videos, clips and stories
+
+The Videos tab asks `v3/videos/build?sport=top`, which still answers `200` with
+clips from 2014 and 2015. The live list is
+`content.core.api.espn.com/v1/video/clips`, repacked into the same `contents`
+envelope as Headlines, with each item's `image` as an object (`{"uri": …}`) — a
+bare string there crashes the app when it parses the item.
+
+A tapped clip asks `m.espn.com/general/video?vid=…` and is drawn from
+`content.core.api.espn.com/v1/video/clips/<id>`, as a page whose `<video>` source
+is the clip's `links.source.HLS.href` over plain `http`. A tapped article asks
+`m.espn.com/mobile/story?storyId=…` and is drawn from
+`content.core.api.espn.com/v1/sports/news/<id>`. The Videos response is handed
+over with `NSURLCacheStorageNotAllowed`, so reopening the tab asks again.
+
+### Standings
+
+The fourth tab, present once a sport is chosen, asks
+`v3/standings/build?sport=<league>` and is answered with **HTML that only says
+Sign In**. It is drawn from
+`site.api.espn.com/apis/v2/sports/<sport>/standings` — one block per conference,
+one row per team, with W, L, PCT and GB read from each entry's `stats[]` by name.
+
+### Logos and posters
+
+A busy edge now and then drops an image: `gb.png` answered `200` three times and
+`-1001` once on the same day, and a dropped logo drew a tile with no team mark.
+An image that fails is asked for again once on the other CDN name —
+`a.espncdn.com` and `i.espncdn.com` serve the same `/combiner/i` path — and an
+image gets a 12 s leash instead of 25 s. `media.video-cdn.espn.com` has stopped
+answering from the desktop as well, so its posters get 6 s and no retry. After
+the change, a launch and an NBA switch made 33 requests with no timeout.
+
+### The dead slot above the tab bar
+
+Under the board the app keeps a 320×50 slot for an ad that no longer loads, which
+drew as a black cut-out. The slot is hidden and the board and its table grow to
+the tab bar, on every layout, because the app lays its frames out again on each
+tab change. It is found by its frame, not by a class: it is a bare `UIView` the
+width of the screen and a banner tall, ending exactly where the tab bar begins.

@@ -244,6 +244,69 @@ int main(void) {
         expect(@"slug", ESPNSlugForURL(@"http://scores.espn.com/allsports/scorecenter/main?x=1"),
             @"scores-espn-com-allsports-scorecenter-main");
 
+        // Images: a logo a busy edge dropped is retried on the other CDN name,
+        // which serves the same /combiner/i path. Anything else is not ours.
+        NSURL *logo = [NSURL URLWithString:
+            @"https://a.espncdn.com/combiner/i?img=/i/teamlogos/nfl/500-dark/scoreboard/gb.png&w=40"];
+        expect(@"a logo is an image", ESPNIsImageURL(logo) ? @"yes" : @"no", @"yes");
+        expect(@"its mirror is the other name", [ESPNMirroredImageURL(logo) absoluteString],
+            @"https://i.espncdn.com/combiner/i?img=/i/teamlogos/nfl/500-dark/scoreboard/gb.png&w=40");
+        expect(@"the mirror comes back the same way",
+            [ESPNMirroredImageURL(ESPNMirroredImageURL(logo)) absoluteString],
+            [logo absoluteString]);
+        expect(@"an api route is not an image", ESPNIsImageURL([NSURL URLWithString:
+            @"http://scores.espn.com/allsports/scorecenter/dashboard?sport=nfl"]) ? @"yes" : @"no", @"no");
+        expect(@"the dead poster host is known", ESPNIsDeadImageHost([NSURL URLWithString:
+            @"https://media.video-cdn.espn.com/images/2014/0904/a.jpg"]) ? @"yes" : @"no", @"yes");
+
+        // Standings: the fourth tab's own page only says Sign In, so the site
+        // API's standings are used, with the second host behind the first.
+        NSURL *standings = [NSURL URLWithString:
+            @"http://scores.espn.com/allsports/scorecenter/v3/standings/build?sport=nba&lang=en"];
+        NSArray *st = ESPNCandidatesForURL(standings);
+        expect(@"standings goes to the site API list", ([NSString stringWithFormat:@"%lu",
+            (unsigned long)[st count]]), @"2");
+        expect(@"standings first host", [[st objectAtIndex:0] absoluteString],
+            @"http://site.api.espn.com/apis/v2/sports/basketball/nba/standings");
+        expect(@"standings second host", [[st objectAtIndex:1] absoluteString],
+            @"http://site.web.api.espn.com/apis/v2/sports/basketball/nba/standings");
+
+        // Videos: the 2014-15 Videos feed is replaced by the live clip list.
+        NSArray *vidList = ESPNCandidatesForURL([NSURL URLWithString:
+            @"http://scores.espn.com/allsports/scorecenter/v3/videos/build?sport=top&lang=en"]);
+        expect(@"videos build goes to the live clip list",
+            [[vidList objectAtIndex:0] absoluteString],
+            @"http://content.core.api.espn.com/v1/video/clips?limit=12");
+
+        // A tap on a video opens the m.espn.com page; it is rebuilt from the clip.
+        NSURL *vidPage = [NSURL URLWithString:
+            @"http://m.espn.com/general/video?vid=11459215&appsrc=sc&lang=en"];
+        expect(@"video page is detected", ESPNIsVideoPageURL(vidPage) ? @"yes" : @"no", @"yes");
+        expect(@"video page asks for the clip",
+            [ESPNVideoClipAPIURL(vidPage) absoluteString],
+            @"http://content.core.api.espn.com/v1/video/clips/11459215");
+
+        // A tap on a story opens the m.espn.com story; it is rebuilt from the article.
+        NSURL *storyPage = [NSURL URLWithString:
+            @"http://m.espn.com/mobile/story?storyId=50677030&appsrc=sc&lang=en"];
+        expect(@"story page is detected", ESPNIsStoryPageURL(storyPage) ? @"yes" : @"no", @"yes");
+        expect(@"story page asks for the article",
+            [ESPNStoryAPIURL(storyPage) absoluteString],
+            @"http://content.core.api.espn.com/v1/sports/news/50677030");
+
+        // RECAP and PREVIEW are one URL with no gcSection: the payload's state
+        // has to say which tab this was, so the URL is only ever the recap tab.
+        expect(@"gamecast without gcSection is the recap tab",
+            ESPNGamecastModeForURL([NSURL URLWithString:
+                @"http://m.espn.com/nba/gamecast?gameId=401909452&appsrc=sc"]) == ESPNGamecastRecap
+                ? @"recap" : @"other", @"recap");
+
+        // A gamecast page is not a video or a story, so it keeps its own route.
+        NSURL *gamecastURL = [NSURL URLWithString:
+            @"http://m.espn.com/nba/gamecast?gameId=401909450&gcSection=boxscore"];
+        expect(@"gamecast is not a video page", ESPNIsVideoPageURL(gamecastURL) ? @"yes" : @"no", @"no");
+        expect(@"gamecast is not a story page", ESPNIsStoryPageURL(gamecastURL) ? @"yes" : @"no", @"no");
+
         printf("\n%s (%d failure%s)\n", failures ? "FAILED" : "all good",
                failures, failures == 1 ? "" : "s");
         return failures ? 1 : 0;

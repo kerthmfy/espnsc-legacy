@@ -191,6 +191,21 @@ static NSArray *ESPNArrayValue(id dict, NSString *key) {
     id v = [(NSDictionary *)dict objectForKey:key];
     return [v isKindOfClass:[NSArray class]] ? v : nil;
 }
+static NSDictionary *ESPNDictValue(id dict, NSString *key) {
+    if (![dict isKindOfClass:[NSDictionary class]]) return nil;
+    id v = [(NSDictionary *)dict objectForKey:key];
+    return [v isKindOfClass:[NSDictionary class]] ? v : nil;
+}
+// A clip's length arrives as seconds from the site API and as "(0:30)" from the
+// app's own feed. The Videos tab is fed the shape it already parses.
+static NSString *ESPNDurationText(id value) {
+    if ([value isKindOfClass:[NSString class]]) return value;
+    if (![value isKindOfClass:[NSNumber class]]) return nil;
+    NSInteger seconds = [value integerValue];
+    if (seconds <= 0) return nil;
+    return [NSString stringWithFormat:@"(%ld:%02ld)", (long)(seconds / 60),
+            (long)(seconds % 60)];
+}
 
 static NSString *ESPNBoxScorePage(NSString *title, NSString *body) {
     return [NSString stringWithFormat:
@@ -371,23 +386,31 @@ static NSString *ESPNBoxScoreHTML(NSData *json) {
 // RECAP: the same game summary carries ESPN's recap article in `article.story`.
 // It is already HTML, so it is embedded as-is; only links are left for the web
 // view to follow.
-static NSString *ESPNRecapHTML(NSData *json) {
-    if (![ESPNGameHeader(json) isKindOfClass:[NSDictionary class]])
-        return ESPNBoxScorePage(@"Recap",
-                                @"<div class=bar>RECAP</div>"
-                                 "<div class=none>ESPN has no recap for this game.</div>");
+static NSString *ESPNArticleHTML(NSData *json, BOOL preview) {
+    NSDictionary *game = ESPNGameHeader(json);
+    NSString *state = ESPNStringValue([[game objectForKey:@"status"] objectForKey:@"type"], @"state");
+    if ([state caseInsensitiveCompare:@"pre"] == NSOrderedSame) preview = YES;
+    NSString *bar = preview ? @"PREVIEW" : @"RECAP";
+    if (![game isKindOfClass:[NSDictionary class]]) {
+        NSMutableString *page = [NSMutableString string];
+        [page appendFormat:@"<div class=bar>%@</div>", bar];
+        [page appendFormat:@"<div class=none>ESPN has no %@ for this game.</div>",
+                           preview ? @"preview" : @"recap"];
+        return ESPNBoxScorePage(bar, page);
+    }
 
     id root = [NSJSONSerialization JSONObjectWithData:json options:0 error:NULL];
     NSMutableString *body = [NSMutableString string];
-    [body appendString:@"<div class=bar>RECAP</div>"];
-    [body appendString:ESPNScoreBlock(ESPNGameHeader(json))];
+    [body appendFormat:@"<div class=bar>%@</div>", bar];
+    [body appendString:ESPNScoreBlock(game)];
 
     NSDictionary *article = [root objectForKey:@"article"];
     NSString *headline = ESPNStringValue(article, @"headline");
     NSString *story = ESPNStringValue(article, @"story");
     if ([headline length] == 0 && [story length] == 0) {
-        [body appendString:@"<div class=none>ESPN has not published a recap for this game yet.</div>"];
-        return ESPNBoxScorePage(@"Recap", body);
+        [body appendFormat:@"<div class=none>ESPN has not published a %@ for this game yet.</div>",
+                           preview ? @"preview" : @"recap"];
+        return ESPNBoxScorePage(bar, body);
     }
 
     [body appendString:@"<div class=story>"];
@@ -403,7 +426,139 @@ static NSString *ESPNRecapHTML(NSData *json) {
     if ([story length]) [body appendString:story];
     [body appendString:@"</div>"];
 
-    return ESPNBoxScorePage(@"Recap", body);
+    return ESPNBoxScorePage(bar, body);
+}
+
+// RECAP and PREVIEW are one URL with no `gcSection` at all: the app offers the
+// tab its game deserves, so the payload's own state decides which it was.
+static NSString *ESPNRecapHTML(NSData *json) { return ESPNArticleHTML(json, NO); }
+
+// A story from the site API's news endpoint: the same `story` HTML as the recap,
+// only the article is at the top level instead of under `article`.
+static NSString *ESPNStoryHTML(NSData *json) {
+    id root = nil;
+    if ([json length]) root = [NSJSONSerialization JSONObjectWithData:json options:0 error:NULL];
+    NSArray *items = ESPNArrayValue(root, @"headlines");
+    NSDictionary *article = [items count] ? [items objectAtIndex:0] : nil;
+    NSString *headline = ESPNStringValue(article, @"headline");
+    NSString *story = ESPNStringValue(article, @"story");
+    if (![article isKindOfClass:[NSDictionary class]] || ([headline length] == 0 && [story length] == 0))
+        return ESPNBoxScorePage(@"Story",
+                                @"<div class=bar>STORY</div>"
+                                 "<div class=none>This story is not available.</div>");
+
+    NSMutableString *body = [NSMutableString string];
+    [body appendString:@"<div class=bar>STORY</div><div class=story>"];
+    if ([headline length]) [body appendFormat:@"<h2>%@</h2>", ESPNHTMLEscape(headline)];
+    NSString *byline = ESPNStringValue(article, @"byline");
+    NSString *published = ESPNStringValue(article, @"published");
+    NSMutableArray *by = [NSMutableArray array];
+    if ([byline length]) [by addObject:byline];
+    if ([published length]) [by addObject:published];
+    if ([by count])
+        [body appendFormat:@"<div class=by>%@</div>", ESPNHTMLEscape([by componentsJoinedByString:@" · "])];
+    if ([story length]) [body appendString:story];
+    [body appendString:@"</div>"];
+    return ESPNBoxScorePage(@"Story", body);
+}
+
+// A clip from the site API. iOS 6's <video> plays HLS, so the page points at the
+// clip's HLS playlist and the device's own player takes it from there.
+static NSString *ESPNVideoHTML(NSData *json) {
+    id root = nil;
+    if ([json length]) root = [NSJSONSerialization JSONObjectWithData:json options:0 error:NULL];
+    NSArray *items = ESPNArrayValue(root, @"videos");
+    NSDictionary *clip = [items count] ? [items objectAtIndex:0] : nil;
+    NSDictionary *links = ESPNDictValue(clip, @"links");
+    NSString *hls = ESPNStringValue(ESPNDictValue(ESPNDictValue(links, @"source"), @"HLS"),
+                                    @"href");
+    if (![clip isKindOfClass:[NSDictionary class]] || [hls length] == 0)
+        return ESPNBoxScorePage(@"Video",
+                                @"<div class=bar>VIDEO</div>"
+                                 "<div class=none>This clip has no playable copy.</div>");
+
+    NSString *headline = ESPNStringValue(clip, @"headline");
+    NSString *description = ESPNStringValue(clip, @"description");
+    NSString *poster = ESPNStringValue(ESPNDictValue(clip, @"posterImages"), @"default");
+    if ([poster length] == 0) poster = ESPNStringValue(clip, @"thumbnail");
+    // Plain http, as everywhere else here: the 2011 stack's TLS is what this
+    // device cannot be relied on for, and ESPN's CDN answers http as well.
+    if ([[hls lowercaseString] hasPrefix:@"https://"])
+        hls = [@"http://" stringByAppendingString:[hls substringFromIndex:8]];
+    NSMutableString *body = [NSMutableString string];
+    [body appendString:@"<div class=bar>VIDEO</div><div class=story>"];
+    [body appendFormat:@"<video controls=\"controls\" width=\"100%%\" poster=\"%@\" src=\"%@\"></video>",
+                       ESPNHTMLEscape(poster ?: @""), ESPNHTMLEscape(hls)];
+    if ([headline length]) [body appendFormat:@"<h2>%@</h2>", ESPNHTMLEscape(headline)];
+    if ([description length]) [body appendFormat:@"<p>%@</p>", ESPNHTMLEscape(description)];
+    [body appendString:@"</div>"];
+    return ESPNBoxScorePage(@"Video", body);
+}
+
+// One stat by its name: the site API sends `stats[]` as name/displayValue pairs,
+// so the column is found by name and nothing about a sport is assumed.
+static NSString *ESPNStatValue(NSArray *stats, NSString *name) {
+    for (NSDictionary *stat in stats) {
+        if (![stat isKindOfClass:[NSDictionary class]]) continue;
+        if ([ESPNStringValue(stat, @"name") caseInsensitiveCompare:name] == NSOrderedSame)
+            return ESPNStringValue(stat, @"displayValue");
+    }
+    return nil;
+}
+
+// The standings tab: one block per conference, one row per team. The payload is
+// the site API's v2 standings -- children[] of conferences, each carrying its own
+// standings.entries[] with the team and its stats.
+static NSString *ESPNStandingsHTML(NSData *json) {
+    id root = nil;
+    if ([json length]) root = [NSJSONSerialization JSONObjectWithData:json options:0 error:NULL];
+    NSArray *children = ESPNArrayValue(root, @"children");
+    if ([children count] == 0)
+        return ESPNBoxScorePage(@"Standings",
+                                @"<div class=bar>STANDINGS</div>"
+                                 "<div class=none>ESPN has no standings for this sport.</div>");
+
+    NSMutableString *body = [NSMutableString string];
+    // Five columns on a 320 pt page: the team name takes a third, and the last
+    // column keeps clear of the edge so GB is never cut off.
+    [body appendString:@"<style>th.n,td.n{width:32%}th:last-child,td:last-child{padding-right:8px}"
+                  "</style>"];
+    [body appendString:@"<div class=bar>STANDINGS</div>"];
+    BOOL wroteTable = NO;
+    for (NSDictionary *child in children) {
+        if (![child isKindOfClass:[NSDictionary class]]) continue;
+        NSArray *entries = ESPNArrayValue(ESPNDictValue(child, @"standings"), @"entries");
+        if ([entries count] == 0) continue;
+
+        wroteTable = YES;
+        NSString *conference = ESPNStringValue(child, @"name");
+        if ([conference length])
+            [body appendFormat:@"<div class=h>%@</div>", ESPNHTMLEscape(conference)];
+        [body appendString:@"<table><tr><th class=n>TEAM</th><th>W</th><th>L</th>"
+                          "<th>PCT</th><th>GB</th></tr>"];
+        for (NSDictionary *entry in entries) {
+            if (![entry isKindOfClass:[NSDictionary class]]) continue;
+            NSDictionary *team = ESPNDictValue(entry, @"team");
+            NSArray *stats = ESPNArrayValue(entry, @"stats");
+            NSString *abbr = ESPNStringValue(team, @"abbreviation");
+            if ([abbr length] == 0) abbr = ESPNStringValue(team, @"shortDisplayName");
+            if ([abbr length] == 0) continue;
+            NSString *wins = ESPNStatValue(stats, @"wins");
+            NSString *losses = ESPNStatValue(stats, @"losses");
+            NSString *pct = ESPNStatValue(stats, @"winPercent");
+            NSString *behind = ESPNStatValue(stats, @"gamesBehind");
+            if ([behind length] == 0) behind = @"-";
+            [body appendFormat:@"<tr><td class=n>%@</td><td>%@</td><td>%@</td>"
+                               "<td>%@</td><td>%@</td></tr>",
+                               ESPNHTMLEscape(abbr), ESPNHTMLEscape(wins ?: @"-"),
+                               ESPNHTMLEscape(losses ?: @"-"), ESPNHTMLEscape(pct ?: @"-"),
+                               ESPNHTMLEscape(behind)];
+        }
+        [body appendString:@"</table>"];
+    }
+    if (!wroteTable)
+        [body appendString:@"<div class=none>ESPN has no standings for this sport yet.</div>"];
+    return ESPNBoxScorePage(@"Standings", body);
 }
 
 #pragma mark - the game screen's button bar
@@ -439,15 +594,127 @@ static NSArray *ESPNRevivableButtons(NSArray *buttons) {
     return ([kept count] == total) ? buttons : kept;
 }
 
+// Declared here because the app does not ship its headers. This one owns the
+// board, the tab bar and the ad slot under them, so it is where that slot is
+// reached and given back to the board.
+@interface ESPNSCContentViewController : UIViewController
+@end
+
 // Declared here because the app does not ship its headers. The two setters are
 // both used (the view is built with the array and can be given another later),
 // so both are filtered; `layoutSubviews` is hooked only to reach `alertsButton`.
+@interface ESPNSCScoreboardViewController : UIViewController
+@end
+
 @interface ESPNSCMacroButtonsView : UIView
 - (id)initWithFrame:(CGRect)frame buttons:(NSArray *)buttons;
 - (void)setButtons:(NSArray *)buttons;
 - (UIButton *)alertsButton;
 - (void)setupButtons;
 @end
+
+#pragma mark - the dead banner slot
+
+// ScoreCenter keeps a 320x50 slot above the tab bar for an ad that no longer
+// loads here, so it draws as a plain black cut-out. Its height goes to the board
+// underneath it, and the empty slot is removed.
+#define kESPNAdStrippedTag 0x45534e41
+
+static void ESPNStripAdBand(UIView *content) {
+    if (![content isKindOfClass:[UIView class]]) return;
+    NSArray *subviews = [content subviews];
+    if ([subviews count] < 2) return;
+
+    UIView *bar = nil;
+    for (UIView *v in subviews)
+        if ([v isKindOfClass:[UITabBar class]]) bar = v;
+    if (!bar) return;
+    CGFloat barTop = CGRectGetMinY([bar frame]);
+
+    // The slot is the full-width, banner-height view whose bottom edge is the
+    // tab bar's top edge. It is only hidden, not removed: the app resets its
+    // frames on every layout, so this has to be able to run again and again.
+    UIView *band = nil;
+    for (UIView *v in subviews) {
+        if (v == bar) continue;
+        CGRect f = [v frame];
+        if (CGRectGetMaxY(f) < barTop - 1 || CGRectGetMaxY(f) > barTop + 1) continue;
+        if (f.size.height < 40 || f.size.height > 60) continue;
+        if (f.size.width < CGRectGetWidth([content bounds]) - 1) continue;
+        band = v;
+    }
+    if (!band) return;
+    [band setHidden:YES];
+
+    // The board is the tall view that ends where the slot begins; it takes the
+    // slot's height so the scores run all the way down to the tab bar.
+    UIView *board = nil;
+    for (UIView *v in subviews) {
+        if (v == bar || v == band) continue;
+        CGRect f = [v frame];
+        if (CGRectGetMaxY(f) < CGRectGetMinY([band frame]) - 1) continue;
+        if (CGRectGetMaxY(f) > CGRectGetMinY([band frame]) + 1) continue;
+        if (!board || f.size.height > CGRectGetHeight([board frame])) board = v;
+    }
+    if (!board) return;
+
+    CGFloat have = CGRectGetMaxY([board frame]);
+    if (have >= barTop - 1) return;                  // already filled: nothing to do
+    CGFloat grow = barTop - have;
+    CGRect f = [board frame];
+    f.size.height += grow;
+    [board setFrame:f];
+    for (UIView *inner in [board subviews]) {
+        if (![inner isKindOfClass:[UITableView class]]) continue;
+        CGRect g = [inner frame];
+        g.size.height += grow;
+        [inner setFrame:g];
+    }
+    ESPNLog(@"band", @"filled the empty ad slot", nil, 0, 0, 0, NO, 1);
+}
+
+static void ESPNStripAdBandDeep(UIView *node) {
+    if (![node isKindOfClass:[UIView class]]) return;
+    ESPNStripAdBand(node);
+    for (UIView *child in [node subviews]) ESPNStripAdBandDeep(child);
+}
+
+static void ESPNStripAdBandSoon(void) {
+    // The tab bar lays its content out after the tap, so the scan waits for it.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        ESPNStripAdBandDeep([[UIApplication sharedApplication] keyWindow]);
+    });
+}
+
+%hook ESPNSCScoreboardViewController
+
+- (void)viewDidLayoutSubviews {
+    %orig;
+    ESPNStripAdBand([self view]);
+}
+
+- (void)tabBar:(UITabBar *)tabBar didSelectItem:(UITabBarItem *)item {
+    %orig;
+    ESPNStripAdBandSoon();
+}
+
+- (void)viewDidAppear:(BOOL)animated {
+    %orig;
+    ESPNStripAdBandSoon();
+}
+
+%end
+
+%hook ESPNSCContentViewController
+
+- (void)viewDidLayoutSubviews {
+    %orig;
+    ESPNStripAdBand([self view]);
+}
+
+%end
+
 
 %hook ESPNSCMacroButtonsView
 
@@ -477,6 +744,8 @@ static NSArray *ESPNRevivableButtons(NSArray *buttons) {
 @property (nonatomic, assign) NSUInteger candidateIndex;
 @property (nonatomic, assign) BOOL retrying;
 @property (nonatomic, assign) double startedAt;
+// An image is retried once on the other CDN name; this counts that try.
+@property (nonatomic, assign) BOOL imageRetried;
 @property (nonatomic, assign) BOOL servedFixture;
 @property (nonatomic, assign) NSInteger statusCode;
 @property (nonatomic, assign) long long bytes;
@@ -486,7 +755,13 @@ static NSArray *ESPNRevivableButtons(NSArray *buttons) {
 // what goes back to the app is HTML we build from it.
 @property (nonatomic, assign) BOOL boxScoreMode;
 @property (nonatomic, assign) BOOL recapMode;
+@property (nonatomic, assign) BOOL standingsMode;
 @property (nonatomic, assign) BOOL headlinesMode;
+// Videos list, a video page and a story page: each held and rebuilt from the
+// site API, with the page kind recorded here so deliver knows what to build.
+@property (nonatomic, assign) BOOL videosListMode;
+@property (nonatomic, assign) BOOL videoPageMode;
+@property (nonatomic, assign) BOOL storyPageMode;
 // The URL this connection is actually dialing, so a 403 can be retried on the
 // other site API name without losing which candidate we were on.
 @property (nonatomic, strong) NSURL *dialTarget;
@@ -559,10 +834,36 @@ static NSArray *ESPNRevivableButtons(NSArray *buttons) {
         }
     }
 
+    // Videos and stories: the app's own page for a clip or an article is a web
+    // page the 2011 view cannot draw. Ask the site API for the same item, and
+    // build a page it can play or read.
+    NSURL *apiItem = nil;
+    if (ESPNIsVideoPageURL([request URL])) {
+        apiItem = ESPNVideoClipAPIURL([request URL]);
+        self.videoPageMode = YES;
+    } else if (ESPNIsStoryPageURL([request URL])) {
+        apiItem = ESPNStoryAPIURL([request URL]);
+        self.storyPageMode = YES;
+    }
+    if (apiItem) {
+        self.contentProbe = YES;
+        self.candidates = [NSArray arrayWithObject:apiItem];
+        self.candidateIndex = 0;
+        [self dial:apiItem];
+        return;
+    }
+
+    // Standings: the fourth tab answers with HTML that only says Sign In, so the
+    // site API's own standings are drawn instead. Its payload is not what the
+    // app asked for either, so it is held and handed over as a page.
+    self.standingsMode = ESPNIsStandingsURL([request URL]);
+
     // Headlines: the frozen v3 payload has to be held and repacked, even for a
     // single league, not only for the `sport=top` walk.
     self.headlinesMode = ESPNIsHeadlinesURL([request URL]);
-    self.contentProbe = ESPNIsTopSlugURL([request URL]) || self.headlinesMode;
+    self.videosListMode = ESPNIsVideosListURL([request URL]);
+    self.contentProbe = ESPNIsTopSlugURL([request URL]) || self.headlinesMode ||
+                        self.videosListMode || self.standingsMode;
     self.candidates = ESPNCandidatesForURLPreferring(
         [request URL], self.contentProbe ? ESPNCachedTopLeague(ESPNTopRouteKey([request URL])) : nil);
     if ([self.candidates count] == 0) {
@@ -579,9 +880,13 @@ static NSArray *ESPNRevivableButtons(NSArray *buttons) {
 - (void)dial:(NSURL *)target {
     NSURLRequest *original = [self request];
     self.dialTarget = target;
+    // An image is small, so it does not need the full 25 s grace, and the host
+    // that stopped answering gets a short leash instead of a long stall.
+    NSTimeInterval timeout = 25.0;
+    if (ESPNIsImageURL(target)) timeout = (ESPNIsDeadImageHost(target) ? 6.0 : 12.0);
     NSMutableURLRequest *copy = [NSMutableURLRequest requestWithURL:target
                                                         cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
-                                                    timeoutInterval:25.0];
+                                                    timeoutInterval:timeout];
     [copy setHTTPMethod:[original HTTPMethod]];
     // ESPN's edge wants JSON; the app already sends this, but say it anyway.
     [copy setValue:@"application/json" forHTTPHeaderField:@"Accept"];
@@ -681,6 +986,53 @@ static NSData *ESPNHeadlinesPayload(NSData *news, NSString *refreshURL) {
     return [NSJSONSerialization dataWithJSONObject:payload options:0 error:NULL];
 }
 
+// The Videos tab reads the same `contents` envelope as Headlines. Each clip is
+// one item; its link opens the video page, which the tweak builds itself.
+static NSData *ESPNVideosPayload(NSData *clips, NSString *refreshURL) {
+    id root = nil;
+    if ([clips length]) root = [NSJSONSerialization JSONObjectWithData:clips options:0 error:NULL];
+    NSArray *videos = ESPNArrayValue(root, @"videos");
+    if (![videos isKindOfClass:[NSArray class]]) videos = [NSArray array];
+
+    NSMutableArray *items = [NSMutableArray arrayWithCapacity:[videos count]];
+    for (NSDictionary *v in videos) {
+        if (![v isKindOfClass:[NSDictionary class]]) continue;
+        NSString *vid = ESPNStringValue(v, @"id");
+        NSString *text = ESPNStringValue(v, @"headline");
+        if ([vid length] == 0 || [text length] == 0) continue;
+        NSString *desc = ESPNStringValue(v, @"description");
+        NSString *when = ESPNStringValue(v, @"lastModified");
+        NSString *poster = ESPNStringValue(ESPNDictValue(v, @"posterImages"), @"default");
+        if ([poster length] == 0) poster = ESPNStringValue(v, @"thumbnail");
+        NSString *duration = ESPNDurationText([v objectForKey:@"duration"]);
+
+        NSMutableDictionary *item = [NSMutableDictionary dictionary];
+        [item setObject:vid forKey:@"id"];
+        [item setObject:text forKey:@"linkText"];
+        [item setObject:text forKey:@"headline"];
+        [item setObject:(desc ?: @"") forKey:@"description"];
+        [item setObject:(when ?: @"") forKey:@"itemDate"];
+        [item setObject:(duration ?: @"") forKey:@"duration"];
+        // The tab parses `image` as an object, not a bare string.
+        [item setObject:[NSDictionary dictionaryWithObject:(poster ?: @"") forKey:@"uri"]
+                 forKey:@"image"];
+        [item setObject:[NSDictionary dictionaryWithObjectsAndKeys:
+                         @"internal", @"type",
+                         @"video", @"format",
+                         @"", @"defaultFormat",
+                         [NSString stringWithFormat:@"vid=%@&appsrc=sc", vid], @"uri",
+                         @"", @"deleteUri", nil] forKey:@"link"];
+        [items addObject:item];
+    }
+
+    NSDictionary *payload = [NSDictionary dictionaryWithObjectsAndKeys:
+        [NSArray arrayWithObject:[NSDictionary dictionaryWithObjectsAndKeys:
+                                 @"itemDate", @"sort", items, @"contents", nil]], @"contents",
+        [NSDictionary dictionaryWithObjectsAndKeys:(refreshURL ?: @""), @"url", nil], @"refresh",
+        nil];
+    return [NSJSONSerialization dataWithJSONObject:payload options:0 error:NULL];
+}
+
 - (BOOL)probeHasContent {
     if ([self.probeBuffer length] == 0) return NO;
     id json = [NSJSONSerialization JSONObjectWithData:self.probeBuffer options:0 error:NULL];
@@ -688,6 +1040,19 @@ static NSData *ESPNHeadlinesPayload(NSData *news, NSString *refreshURL) {
     if (self.headlinesMode) {
         id articles = [json objectForKey:@"articles"];
         return ([articles isKindOfClass:[NSArray class]] && [articles count] > 0);
+    }
+    if (self.videosListMode) {
+        id videos = [json objectForKey:@"videos"];
+        return ([videos isKindOfClass:[NSArray class]] && [videos count] > 0);
+    }
+    if (self.standingsMode) {
+        id children = [json objectForKey:@"children"];
+        if (![children isKindOfClass:[NSArray class]]) return NO;
+        for (id child in children) {
+            NSArray *entries = ESPNArrayValue(ESPNDictValue(child, @"standings"), @"entries");
+            if ([entries count] > 0) return YES;
+        }
+        return NO;
     }
     id sections = [json objectForKey:@"contents"];
     if (![sections isKindOfClass:[NSArray class]] || [sections count] == 0) return NO;
@@ -717,6 +1082,10 @@ static NSData *ESPNHeadlinesPayload(NSData *news, NSString *refreshURL) {
         payload = ESPNHeadlinesPayload(self.probeBuffer,
                                        [[[self request] URL] absoluteString]);
     }
+    if (self.videosListMode) {
+        payload = ESPNVideosPayload(self.probeBuffer,
+                                    [[[self request] URL] absoluteString]);
+    }
 
     NSHTTPURLResponse *clean =
         [[NSHTTPURLResponse alloc] initWithURL:[[self request] URL]
@@ -724,8 +1093,11 @@ static NSData *ESPNHeadlinesPayload(NSData *news, NSString *refreshURL) {
                                    HTTPVersion:@"HTTP/1.1"
                                   headerFields:(self.pendingHeaders ? self.pendingHeaders
                                                                      : [NSDictionary dictionary])];
+    // The clip list is a rolling feed: never let the app hold a copy, so opening
+    // the tab shows what ESPN has now, not what it had last time.
     [self.client URLProtocol:self didReceiveResponse:clean
-          cacheStoragePolicy:NSURLCacheStorageAllowed];
+          cacheStoragePolicy:(self.videosListMode ? NSURLCacheStorageNotAllowed
+                                                  : NSURLCacheStorageAllowed)];
     if ([payload length]) [self.client URLProtocol:self didLoadData:payload];
     [self.client URLProtocolDidFinishLoading:self];
 
@@ -737,11 +1109,19 @@ static NSData *ESPNHeadlinesPayload(NSData *news, NSString *refreshURL) {
             (long long)[payload length],
             ([NSDate timeIntervalSinceReferenceDate] - self.startedAt) * 1000.0,
             NO, (NSInteger)self.candidateIndex + 1);
+
+    // Every board the app draws goes through here, so this is also the point to
+    // clear the dead ad slot: the response arrives just before the layout does.
+    ESPNStripAdBandSoon();
 }
 
 - (void)deliverBoxScore {
-    NSString *html = self.recapMode ? ESPNRecapHTML(self.probeBuffer)
-                                    : ESPNBoxScoreHTML(self.probeBuffer);
+    NSString *html = nil;
+    if (self.videoPageMode)      html = ESPNVideoHTML(self.probeBuffer);
+    else if (self.storyPageMode) html = ESPNStoryHTML(self.probeBuffer);
+    else if (self.recapMode)     html = ESPNRecapHTML(self.probeBuffer);
+    else if (self.standingsMode) html = ESPNStandingsHTML(self.probeBuffer);
+    else                         html = ESPNBoxScoreHTML(self.probeBuffer);
     NSData *data = [html dataUsingEncoding:NSUTF8StringEncoding];
     NSHTTPURLResponse *resp =
         [[NSHTTPURLResponse alloc] initWithURL:[[self request] URL]
@@ -838,6 +1218,22 @@ didReceiveAuthenticationChallenge:(NSURLAuthenticationChallenge *)challenge {
     if (self.retrying) { self.retrying = NO; return; }
     if (self.candidates && [self advanceCandidate]) return;
 
+    // A logo or a poster that a busy edge dropped is asked for again, once, on
+    // the other CDN name where there is one: the same path, other bytes host.
+    NSURL *asked = [[self request] URL];
+    if (!self.imageRetried && ESPNIsImageURL(asked)) {
+        NSURL *mirror = ESPNMirroredImageURL(asked);
+        NSURL *again = mirror ? mirror : asked;
+        if (!mirror && ESPNIsDeadImageHost(asked)) again = nil;
+        if (again) {
+            self.imageRetried = YES;
+            self.candidates = nil;
+            self.candidateIndex = 0;
+            [self dial:again];
+            return;
+        }
+    }
+
     NSString *url = [[[self request] URL] absoluteString];
     ESPNLog([[self request] HTTPMethod], url, nil, [error code], 0,
             ([NSDate timeIntervalSinceReferenceDate] - self.startedAt) * 1000.0,
@@ -849,7 +1245,8 @@ didReceiveAuthenticationChallenge:(NSURLAuthenticationChallenge *)challenge {
 - (void)connectionDidFinishLoading:(NSURLConnection *)connection {
     // RECAP / STATS: the summary JSON is not what the web view asked for, so
     // build the page here and hand that over instead.
-    if (self.boxScoreMode || self.recapMode) {
+    if (self.boxScoreMode || self.recapMode || self.standingsMode ||
+        self.videoPageMode || self.storyPageMode) {
         [self deliverBoxScore];
         self.connection = nil;
         return;

@@ -137,6 +137,114 @@ static NSURL *ESPNHeadlinesNewsURL(NSString *league) {
          "?region=us&lang=en&contentorigin=espn&limit=12", sportPath]];
 }
 
+// --- images ----------------------------------------------------------------
+//
+// The tiles ask for a logo per team, and the video list a poster per clip. Those
+// requests go through here too (the protocol sees every host), so a logo that a
+// busy edge drops once is retried on the other CDN name: a.espncdn.com and
+// i.espncdn.com both answer the same /combiner/i path with the same bytes.
+static BOOL ESPNIsImageURL(NSURL *url) {
+    NSString *host = [[url host] lowercaseString];
+    if (![host isEqualToString:@"a.espncdn.com"] &&
+        ![host isEqualToString:@"i.espncdn.com"] &&
+        ![host isEqualToString:@"media.video-cdn.espn.com"] &&
+        ![host isEqualToString:@"espnmedia-cdn.akamaized.net"])
+        return NO;
+    NSString *path = [[url path] lowercaseString];
+    if ([path rangeOfString:@"/combiner/"].location != NSNotFound) return YES;
+    if ([path hasSuffix:@".png"] || [path hasSuffix:@".jpg"]) return YES;
+    return ([path hasSuffix:@".jpeg"] || [path hasSuffix:@".webp"]);
+}
+
+// The other name for the same file, or nil when there is no pair.
+static NSURL *ESPNMirroredImageURL(NSURL *url) {
+    NSString *host = [[url host] lowercaseString];
+    NSString *mirror = nil;
+    if ([host isEqualToString:@"a.espncdn.com"]) mirror = @"i.espncdn.com";
+    else if ([host isEqualToString:@"i.espncdn.com"]) mirror = @"a.espncdn.com";
+    if (!mirror) return nil;
+    NSMutableString *text = [NSMutableString stringWithFormat:@"%@://%@%@",
+                             [url scheme] ?: @"https", mirror, [url path] ?: @""];
+    if ([[url query] length]) [text appendFormat:@"?%@", [url query]];
+    return [NSURL URLWithString:text];
+}
+
+// The host that stopped answering: measured on 2026-12-06, media.video-cdn.espn.com
+// timed out from the desktop as well as on the device, so its posters are given a
+// short leash instead of the full timeout.
+static BOOL ESPNIsDeadImageHost(NSURL *url) {
+    return [[[url host] lowercaseString] isEqualToString:@"media.video-cdn.espn.com"];
+}
+
+// --- standings -------------------------------------------------------------
+//
+// The fourth tab, present once a sport is chosen, asks
+// /allsports/scorecenter/v3/standings/build?sport=<league>. That answers 200
+// with HTML -- a page that says Sign In -- not with standings. The data is the
+// site API's v2 route, which the tweak draws itself.
+static BOOL ESPNIsStandingsURL(NSURL *url) {
+    if (!ESPNIsLegacyHost([[url host] lowercaseString])) return NO;
+    return ([[url path] rangeOfString:@"/standings/build"].location != NSNotFound);
+}
+
+// The site API answers 403 on some Akamai edges under its first name, so both
+// names are candidates, the second only when the first is a miss.
+static NSURL *ESPNStandingsAPIURL(NSString *league, BOOL alternateHost) {
+    NSString *sportPath = ESPNSportPathForLeague(league);
+    if ([sportPath length] == 0) return nil;
+    return [NSURL URLWithString:[NSString stringWithFormat:
+        @"http://%@/apis/v2/sports/%@/standings",
+        alternateHost ? @"site.web.api.espn.com" : @"site.api.espn.com", sportPath]];
+}
+
+// --- videos and stories ----------------------------------------------------
+//
+// The Videos tab asks /allsports/scorecenter/v3/videos/build, which answers
+// with clips from 2014 and 2015. The live clip list is the site API's video
+// route; the tweak repacks it into the tab's envelope (see Tweak.xm).
+static BOOL ESPNIsVideosListURL(NSURL *url) {
+    if (!ESPNIsLegacyHost([[url host] lowercaseString])) return NO;
+    return ([[url path] rangeOfString:@"/videos/build"].location != NSNotFound);
+}
+
+static NSURL *ESPNVideosListAPIURL(void) {
+    return [NSURL URLWithString:@"http://content.core.api.espn.com/v1/video/clips?limit=12"];
+}
+
+// A tap on a story or a video opens an m.espn.com page the 2011 web view cannot
+// draw. Both are rebuilt from the site API, by the id in their query.
+static BOOL ESPNIsMobilePageURL(NSURL *url, NSString *page, NSString *key) {
+    NSString *host = [[url host] lowercaseString];
+    if (![host isEqualToString:@"m.espn.com"] && ![host isEqualToString:@"m.espn.go.com"])
+        return NO;
+    if (![[[url path] lastPathComponent] isEqualToString:page]) return NO;
+    return [ESPNQueryValue(url, key) length] > 0;
+}
+
+// m.espn.com/general/video?vid=<clip id>
+static BOOL ESPNIsVideoPageURL(NSURL *url) {
+    return ESPNIsMobilePageURL(url, @"video", @"vid");
+}
+
+static NSURL *ESPNVideoClipAPIURL(NSURL *url) {
+    NSString *vid = ESPNQueryValue(url, @"vid");
+    if ([vid length] == 0) return nil;
+    return [NSURL URLWithString:[NSString stringWithFormat:
+        @"http://content.core.api.espn.com/v1/video/clips/%@", vid]];
+}
+
+// m.espn.com/mobile/story?storyId=<article id>
+static BOOL ESPNIsStoryPageURL(NSURL *url) {
+    return ESPNIsMobilePageURL(url, @"story", @"storyId");
+}
+
+static NSURL *ESPNStoryAPIURL(NSURL *url) {
+    NSString *sid = ESPNQueryValue(url, @"storyId");
+    if ([sid length] == 0) return nil;
+    return [NSURL URLWithString:[NSString stringWithFormat:
+        @"http://content.core.api.espn.com/v1/sports/news/%@", sid]];
+}
+
 // `sport=nfl&lang=en` -> @"nfl"
 static NSString *ESPNLeagueInURL(NSURL *url) {
     NSString *q = [url query];
@@ -199,6 +307,26 @@ static NSArray *ESPNCandidatesForURLPreferring(NSURL *url, NSString *preferredLe
             NSURL *news = ESPNHeadlinesNewsURL(candidate);
             if (news) [out addObject:news];
         }
+        return out;
+    }
+
+    if (ESPNIsStandingsURL(url)) {
+        NSString *league = ESPNLeagueInURL(url);
+        BOOL isTop = ([league length] == 0 ||
+                       [[league lowercaseString] isEqualToString:@"top"]);
+        NSArray *order = (isTop ? ESPNTopFallbackLeagues()
+                                : [NSArray arrayWithObject:league]);
+        for (NSString *candidate in order) {
+            NSURL *api = ESPNStandingsAPIURL(candidate, NO);
+            NSURL *alternate = ESPNStandingsAPIURL(candidate, YES);
+            if (api) [out addObject:api];
+            if (alternate) [out addObject:alternate];
+        }
+        return out;
+    }
+
+    if (ESPNIsVideosListURL(url)) {
+        [out addObject:ESPNVideosListAPIURL()];
         return out;
     }
 
