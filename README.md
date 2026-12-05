@@ -85,9 +85,10 @@ from the same code, with Pillow only.
 
 ![RE-SPN logo](assets/icon-180.png)
 
-The 60 px version ships in the package as `/Library/RESPN/logo.png`, which
-is the file `control`'s `Icon:` points at, so Cydia draws the same mark in the
-package list.
+The mark is served from the repo site as `/repo/assets/icons/respn.png`, which is
+the file `control`'s `Icon:` points at, so Cydia draws it in the package list. The
+same 60 px mark ships in the package as `/Library/RESPN/logo.png`, next to the
+fixtures.
 
 ## Not affiliated with ESPN
 
