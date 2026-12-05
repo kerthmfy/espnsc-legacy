@@ -176,7 +176,17 @@ Measured on the device 2026-12-05 for `46:401909450` (PHI @ ATL), every request
 
 `details` is the `macro` format from `urlFormats` and is already served by the
 host swap; the other three are the recap `UIWebView`'s own assets, untouched by
-the tweak. The screen draws the score, the quarter line and Game Leaders from
+the tweak.
+
+The bar under the score is `ESPNSCMacroButtonsView`, built with
+`initWithFrame:buttons:` from the tile's `buttons` array and rebuilt by
+`setButtons:`. Its entries are: `gamecast` (RECAP, STATS, and the pre-game
+PREVIEW all resolve to it), an empty-format entry (`TICKETS`, a
+`http://m.espn.com/…/tickets` page), a `PickCenter` entry that carries **no**
+`format` at all but a share URL pointing at `insider.espn.com`, and a `watch`
+entry for video. Only `gamecast` is answered by the tweak, so only it is kept,
+and `setupButtons`' `alertsButton` is hidden — alerts register through
+`api.espn.com/alerts`, which answers `404`. The screen draws the score, the quarter line and Game Leaders from
 `details` alone.
 
 The **STATS** button is a different story: it swaps in a modal web view pointing

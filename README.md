@@ -145,6 +145,21 @@ is hardcoded beyond the league → sport path map. Routes and the dispatch
 mechanism are in
 [docs/PROTOCOL.md](docs/PROTOCOL.md#game-detail--the-macro-screen).
 
+#### The button bar
+
+The bar under the score is filled from the tile's own `buttons` array, and almost
+none of those links are ours: **TICKETS** and **PICKCENTER** leave the app for
+pages the 2011 web view cannot draw, and a `watch` link is a video page that is
+just as dead. So the bar is rebuilt from the `gamecast` links alone — the one
+kind the tweak answers itself — and the app lays the smaller set out again:
+**RECAP** and **STATS** on a finished game, **PREVIEW** on one that has not
+started. A PickCenter entry carries no `format` at all, only a share URL, so a
+missing format is a miss too. The bell is dropped as well: game alerts register
+through `api.espn.com/alerts`, which answers `404`.
+
+`capture/screens/scorecenter-game-buttons-final-2026-12-05.png`,
+`capture/screens/scorecenter-game-buttons-pregame-2026-12-05.png`.
+
 ### Headlines
 
 The Headlines tab asks `v3/headlines/build?sport=top`, the same dead slug as

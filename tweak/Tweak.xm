@@ -39,6 +39,7 @@
 // request bodies.
 
 #import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
 #import "ESPNRouter.h"   // host swap; checked by tests/router_test.m
 
 static NSString *const kFixtureDir = @"/Library/ESPNRevival/fixtures";
@@ -404,6 +405,69 @@ static NSString *ESPNRecapHTML(NSData *json) {
 
     return ESPNBoxScorePage(@"Recap", body);
 }
+
+#pragma mark - the game screen's button bar
+
+// The bar is filled from the tile's own `buttons` array, and almost none of
+// those links are ours: tickets and PickCenter leave the app for a page the 2011
+// web view cannot render, and a watch link is a video page that is just as dead.
+// The `gamecast` link is the one the tweak answers itself (RECAP, STATS, and the
+// pre-game preview all resolve to it), so the bar is rebuilt from those alone
+// and lays its buttons out again for the smaller set.
+//
+// A PickCenter button carries no `format` at all, only a share URL that leaves
+// the app, so a missing format is a miss too -- it is not an unknown shape.
+// Only an element that is not a dictionary with a `link` is kept: an empty bar
+// is worse than a dead button.
+static BOOL ESPNButtonIsRevivable(id button) {
+    if (![button isKindOfClass:[NSDictionary class]]) return YES;
+    id link = [(NSDictionary *)button objectForKey:@"link"];
+    if (![link isKindOfClass:[NSDictionary class]]) return YES;
+    id format = [(NSDictionary *)link objectForKey:@"format"];
+    if (![format isKindOfClass:[NSString class]]) return NO;
+    return ([(NSString *)format caseInsensitiveCompare:@"gamecast"] == NSOrderedSame);
+}
+
+static NSArray *ESPNRevivableButtons(NSArray *buttons) {
+    if (![buttons isKindOfClass:[NSArray class]]) return buttons;
+    NSUInteger total = [buttons count];
+    if (total == 0) return buttons;
+    NSMutableArray *kept = [NSMutableArray arrayWithCapacity:total];
+    for (id button in buttons) {
+        if (ESPNButtonIsRevivable(button)) [kept addObject:button];
+    }
+    return ([kept count] == total) ? buttons : kept;
+}
+
+// Declared here because the app does not ship its headers. The two setters are
+// both used (the view is built with the array and can be given another later),
+// so both are filtered; `layoutSubviews` is hooked only to reach `alertsButton`.
+@interface ESPNSCMacroButtonsView : UIView
+- (id)initWithFrame:(CGRect)frame buttons:(NSArray *)buttons;
+- (void)setButtons:(NSArray *)buttons;
+- (UIButton *)alertsButton;
+- (void)setupButtons;
+@end
+
+%hook ESPNSCMacroButtonsView
+
+- (id)initWithFrame:(CGRect)frame buttons:(NSArray *)buttons {
+    return %orig(frame, ESPNRevivableButtons(buttons));
+}
+
+- (void)setButtons:(NSArray *)buttons {
+    %orig(ESPNRevivableButtons(buttons));
+}
+
+- (void)setupButtons {
+    %orig();
+    // Alerts register through api.espn.com, which answers 404: a bell that can
+    // never ring is dead weight next to the revivable buttons.
+    UIButton *bell = [(id)self alertsButton];
+    if ([bell isKindOfClass:[UIButton class]]) [bell setHidden:YES];
+}
+
+%end
 
 #pragma mark - protocol
 
