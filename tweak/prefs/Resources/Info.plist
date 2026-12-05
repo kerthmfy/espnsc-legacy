@@ -3,12 +3,12 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key><string>English</string>
-	<key>CFBundleExecutable</key><string>ESPNRevivalPrefs</string>
-	<key>CFBundleIdentifier</key><string>dev.kerthmfy.espnrevival.prefs</string>
+	<key>CFBundleExecutable</key><string>RESPNPrefs</string>
+	<key>CFBundleIdentifier</key><string>dev.kerthmfy.respn.prefs</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 	<key>CFBundlePackageType</key><string>BNDL</string>
 	<key>CFBundleShortVersionString</key><string>1.0</string>
 	<key>CFBundleVersion</key><string>1.0</string>
-	<key>NSPrincipalClass</key><string>ESPNRevivalListController</string>
+	<key>NSPrincipalClass</key><string>RESPNListController</string>
 </dict>
 </plist>

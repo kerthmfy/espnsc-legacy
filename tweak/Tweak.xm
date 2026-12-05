@@ -1,4 +1,4 @@
-// ESPN Revival -- step 1: the host swap.
+// RE-SPN -- step 1: the host swap.
 //
 // ScoreCenter 3.2 builds every request from a urlFormats table it fetches at
 // launch: http://scores.espn.go.com/allsports/scorecenter/startup, whose
@@ -42,8 +42,8 @@
 #import <UIKit/UIKit.h>
 #import "ESPNRouter.h"   // host swap; checked by tests/router_test.m
 
-static NSString *const kFixtureDir = @"/Library/ESPNRevival/fixtures";
-static NSString *const kHandledKey = @"ESPNRevivalHandled";
+static NSString *const kFixtureDir = @"/Library/RESPN/fixtures";
+static NSString *const kHandledKey = @"RESPNHandled";
 static NSString *const kLogName    = @"espn-probe.jsonl";
 static const unsigned long long kLogCap = 4ULL * 1024 * 1024;
 
@@ -738,7 +738,7 @@ static void ESPNStripAdBandSoon(void) {
 
 #pragma mark - protocol
 
-@interface ESPNRevivalProtocol : NSURLProtocol <NSURLConnectionDelegate, NSURLConnectionDataDelegate>
+@interface RESPNProtocol : NSURLProtocol <NSURLConnectionDelegate, NSURLConnectionDataDelegate>
 @property (nonatomic, strong) NSURLConnection *connection;
 @property (nonatomic, strong) NSArray *candidates;
 @property (nonatomic, assign) NSUInteger candidateIndex;
@@ -771,7 +771,7 @@ static void ESPNStripAdBandSoon(void) {
 @property (nonatomic, assign) NSInteger pendingStatus;
 @end
 
-@implementation ESPNRevivalProtocol
+@implementation RESPNProtocol
 
 + (BOOL)canInitWithRequest:(NSURLRequest *)request {
     NSString *scheme = [[request URL] scheme];
@@ -1279,6 +1279,6 @@ didReceiveAuthenticationChallenge:(NSURLAuthenticationChallenge *)challenge {
 // Register once, when Substrate loads the dylib into the app.
 %ctor {
     @autoreleasepool {
-        [NSURLProtocol registerClass:[ESPNRevivalProtocol class]];
+        [NSURLProtocol registerClass:[RESPNProtocol class]];
     }
 }

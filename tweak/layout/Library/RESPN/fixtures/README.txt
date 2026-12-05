@@ -1,4 +1,4 @@
-ESPN Revival fixtures
+RE-SPN fixtures
 ======================
 
 Drop a file here to make the probe answer a route instead of passing it through.

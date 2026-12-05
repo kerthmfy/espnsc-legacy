@@ -1,4 +1,4 @@
-# ESPN Revival
+# RE-SPN
 
 Brings the **ESPN ScoreCenter** app back to life on **iOS 6**.
 
@@ -27,14 +27,14 @@ every time it is opened.
 ## Install
 
 1. In Cydia, add the source `https://kerthmfy.github.io/repo/`.
-2. Install **ESPN Revival**.
+2. Install **RE-SPN**.
 3. Open ScoreCenter. To pull its log: `espn-revival/tweak/pull-log.sh <device-ip>`.
 
 It needs a jailbroken device on iOS 6, Mobile Substrate, and the **ESPN
 ScoreCenter** app 3.2 (386). The app is no longer on the App Store; get it with
 [Veteris](https://repo.victorlobe.me/).
 
-**Settings > ESPN Revival** shows the mark and the acknowledgement. There is
+**Settings > RE-SPN** shows the mark and the acknowledgement. There is
 nothing to switch: every route is fixed, and the page only credits the work.
 
 ## What gets rewritten
@@ -83,13 +83,13 @@ hand-set dot matrices, so they stay readable at 60 px. `python3
 assets/make_logo.py` redraws `logo-1024.png` and the 180/120/114/60 px sizes
 from the same code, with Pillow only.
 
-![ESPN Revival logo](assets/icon-180.png)
+![RE-SPN logo](assets/icon-180.png)
 
-The 60 px version ships in the package as `/Library/ESPNRevival/logo.png`, which
+The 60 px version ships in the package as `/Library/RESPN/logo.png`, which
 is the file `control`'s `Icon:` points at, so Cydia draws the same mark in the
 package list.
 
 ## Not affiliated with ESPN
 
-No app binaries are included. The ScoreCenter app and its data belong to ESPN.
-This is a hobby project to keep an app you already own working on old hardware.
+The ScoreCenter app and its data belong to ESPN. This is a hobby project to keep
+an app you already own working on old hardware.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draw the ESPN Revival tweak logo.
+"""Draw the RE-SPN tweak logo.
 
 The ScoreCenter 3.2 app icon is a maroon-to-red square with an LED score panel
 on it. This draws the tweak's own mark in that language -- a dot board spelling

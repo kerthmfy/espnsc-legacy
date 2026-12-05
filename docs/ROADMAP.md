@@ -1,4 +1,4 @@
-# ESPN Revival: roadmap
+# RE-SPN: roadmap
 
 Based on the device probe log pulled 2026-12-06 (296 lines, ScoreCenter
 container `017DC6C9-...`) and live checks of the site API.
@@ -68,10 +68,10 @@ container `017DC6C9-...`) and live checks of the site API.
 
 ## Settings
 
-Since 0.8.3 the package installs a Settings entry (`ESPNRevivalPrefs`, under
+Since 0.8.3 the package installs a Settings entry (`RESPNPrefs`, under
 `/Library/PreferenceBundles`, listed by PreferenceLoader). It has nothing to
 switch: the page shows the mark, the version and the acknowledgement. Checked on
-the device on 2026-12-06: `capture/screens/settings-espn-revival-2026-12-06.png`.
+the device on 2026-12-06: `capture/screens/settings-re-spn-2026-12-06.png`.
 It was built the same way as UG Revived's page, a `PSListController` with a
 header view and one group whose footer carries the text.
 

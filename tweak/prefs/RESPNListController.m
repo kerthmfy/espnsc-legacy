@@ -1,5 +1,5 @@
-// Settings > ESPN Revival. There is nothing to configure: the page thanks the
-// user, shows the mark, and says what this tweak is and is not.
+// Settings > RE-SPN. There is nothing to configure: the page thanks the user,
+// shows the mark, and says what this tweak is and is not.
 
 #import <UIKit/UIKit.h>
 
@@ -17,18 +17,17 @@
 - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section;
 @end
 
-@interface ESPNRevivalListController : PSListController
+@interface RESPNListController : PSListController
 @end
 
-@implementation ESPNRevivalListController
+@implementation RESPNListController
 
 - (NSArray *)specifiers {
     if (!_specifiers) {
         PSSpecifier *group = [PSSpecifier emptyGroupSpecifier];
-        [group setProperty:@"Thank you for using ESPN Revival. It is not configurable: every route it "
-                            "answers is drawn from ESPN's own JSON, so there is nothing to set.\n\n"
-                            "The ESPN ScoreCenter app and its data belong to ESPN. This tweak is not "
-                            "affiliated with ESPN, and no app binaries are included."
+        [group setProperty:@"Thank you for using RE-SPN! Hope you enjoyed it.\n\n"
+                            "The ESPN ScoreCenter app and its data belong to ESPN. "
+                            "This tweak is not affiliated with ESPN."
                      forKey:@"footerText"];
         [group setProperty:@1 forKey:@"footerAlignment"];   // centred
         _specifiers = [@[ group ] mutableCopy];
@@ -51,7 +50,7 @@
 
     UILabel *title = [self labelWithFrame:CGRectMake(0, 146, width, 30)
                                     font:[UIFont boldSystemFontOfSize:24]];
-    title.text = @"ESPN Revival";
+    title.text = @"RE-SPN";
     [header addSubview:title];
 
     UILabel *version = [self labelWithFrame:CGRectMake(0, 176, width, 18)

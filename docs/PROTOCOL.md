@@ -399,7 +399,7 @@ The iPhone id is stable across 2.4 → 3.2. The 4.0 rebrand to **SportsCenter**
 bundle id did not change; the display name did. Filter on the id, never on the
 name.
 
-- [x] Bundle id → `tweak/ESPNRevival.plist` `Filter.Bundles`:
+- [x] Bundle id → `tweak/RESPN.plist` `Filter.Bundles`:
       `com.espn.ScoreCenter` (iPhone) and `com.espn.ScoreCenterXL` (iPad).
       The `.XL` suffix is the only difference, and it is the easy way to break
       the filter — a plain `com.espn.ScoreCenter` does not match the iPad app.
@@ -481,7 +481,7 @@ python3 tools/re/meth.py ann.txt 'SomeModel initWithDictionary'
 
 ### Fixtures
 
-`tweak/layout/Library/ESPNRevival/fixtures/<slug>.json` is served for a
+`tweak/layout/Library/RESPN/fixtures/<slug>.json` is served for a
 matching route. Slug comes from the request path with non-alphanumerics
 collapsed, e.g. `/v1/sports/basketball/nba/events` →
 `v1-sports-basketball-nba-events.json`. Fixtures in this repo are ESPN's own
