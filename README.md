@@ -34,7 +34,8 @@ It needs a jailbroken device on iOS 6, Mobile Substrate, and the **ESPN
 ScoreCenter** app 3.2 (386). The app is no longer on the App Store; get it with
 [Veteris](https://repo.victorlobe.me/).
 
-There is no Settings pane, and nothing in the tweak is configurable.
+**Settings > ESPN Revival** shows the mark and the acknowledgement. There is
+nothing to switch: every route is fixed, and the page only credits the work.
 
 ## What gets rewritten
 

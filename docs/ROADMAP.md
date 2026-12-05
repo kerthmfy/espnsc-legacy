@@ -66,6 +66,15 @@ container `017DC6C9-...`) and live checks of the site API.
   the Facebook SDK (`400`), `api.espn.com/alerts` (`404`), and the Omniture
   beacon (`404`).
 
+## Settings
+
+Since 0.8.3 the package installs a Settings entry (`ESPNRevivalPrefs`, under
+`/Library/PreferenceBundles`, listed by PreferenceLoader). It has nothing to
+switch: the page shows the mark, the version and the acknowledgement. Checked on
+the device on 2026-12-06: `capture/screens/settings-espn-revival-2026-12-06.png`.
+It was built the same way as UG Revived's page, a `PSListController` with a
+header view and one group whose footer carries the text.
+
 ## Next steps
 
 1. Standings tab, from the v2 standings payload above: two conference blocks of

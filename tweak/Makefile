@@ -19,6 +19,10 @@ ESPNRevival_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -marm
 
 include $(THEOS_MAKE_PATH)/tweak.mk
 
+# Settings > ESPN Revival: the acknowledgement page, nothing to set.
+SUBPROJECTS += prefs
+include $(THEOS_MAKE_PATH)/aggregate.mk
+
 # Theos can leave the dylib unsigned; iOS 6 traps an unsigned injected dylib.
 after-all::
 	ldid -S $(THEOS_OBJ_DIR)/ESPNRevival.dylib
