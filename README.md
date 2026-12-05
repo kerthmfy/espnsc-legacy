@@ -1,96 +1,65 @@
+<p align="center"><img src="assets/icon.png" width="128" alt="RE-SPN icon"></p>
+
 # RE-SPN
 
-Brings the **ESPN ScoreCenter** app back to life on **iOS 6**.
+Brings the ESPN ScoreCenter 3.2 app back to life on iOS 6.
 
-ScoreCenter 3.2 asks `scores.espn.com` for everything it draws, and that host
-now answers **403**. The same JSON is still served by **`www.espn.com`**, so this
-tweak rewrites the host name inside the app and hands the app the upstream body
-untouched. Where ESPN replaced a page with something a 2011 web view cannot draw,
-the tweak draws that page itself from ESPN's own JSON.
+RE-SPN is a MobileSubstrate tweak that answers the app's old requests on the
+device itself, using ESPN's own JSON as the source. ScoreCenter asks
+`scores.espn.com` for everything it draws, and that host now answers **403**; the
+same JSON is still served by **`www.espn.com`**. Where ESPN replaced a page with
+something a 2011 web view cannot draw, the tweak draws that page itself. Its mark,
+an LED dot board spelling SC with a dot heart under it, is drawn by
+`python3 assets/make_logo.py`.
 
-## Status
+Not affiliated with ESPN.
 
-Everything below is installed and running on a real **iPhone 4S (iOS 6.1.3)**:
+## What works
 
-| what | state |
-|---|---|
-| Home, the drawer, every sport's scoreboard | draws, with team logos |
-| Headlines | lists ESPN's live articles |
-| Videos | lists ESPN's live clips, and a tapped clip plays on the device |
-| a game's STATS, RECAP and PREVIEW | rebuilt from ESPN's own game JSON |
-| an article | rebuilt from ESPN's own story HTML |
-| Standings | drawn from ESPN's own standings data |
+- Home, the drawer and every sport's scoreboard, with team logos
+- Headlines, from ESPN's live news
+- Videos: ESPN's live clips, and a tapped clip plays on the device
+- A game's STATS, RECAP and PREVIEW, rebuilt from ESPN's own game JSON
+- An article, rebuilt from ESPN's own story HTML
+- Standings, drawn from ESPN's own standings data
+- Settings > RE-SPN, which shows the mark and the acknowledgement
 
-The dead ad slot above the tab bar is gone, and the Videos tab fetches fresh
+Removed: the dead ad slot above the tab bar. The Videos tab is fetched fresh
 every time it is opened.
+
+## Requirements
+
+- A jailbroken device on iOS 6 with Mobile Substrate
+- The ESPN ScoreCenter app 3.2 (386). It is no longer on the App Store; get it
+  with [Veteris](https://repo.victorlobe.me), which downloads old app versions
+  with your Apple ID
+- PreferenceLoader, which lists the Settings page; Cydia installs it with the package
+
+Tested on an iPhone 4S on iOS 6.1.3.
+
+### Settings
+
+There is nothing to switch. The page shows the mark, the version and the
+acknowledgement, because every route is fixed in code.
 
 ## Install
 
 1. In Cydia, add the source `https://kerthmfy.github.io/repo/`.
 2. Install **RE-SPN**.
-3. Open ScoreCenter. To pull its log: `espn-revival/tweak/pull-log.sh <device-ip>`.
-
-It needs a jailbroken device on iOS 6, Mobile Substrate, and the **ESPN
-ScoreCenter** app 3.2 (386). The app is no longer on the App Store; get it with
-[Veteris](https://repo.victorlobe.me/).
-
-**Settings > RE-SPN** shows the mark and the acknowledgement. There is
-nothing to switch: every route is fixed, and the page only credits the work.
-
-## What gets rewritten
-
-Only the dead host names, and the pages ESPN stopped drawing:
-
-| the app asks | it is dialed as |
-|---|---|
-| `scores.espn.com/...` | `www.espn.com/...` |
-| `scores.espn.go.com/...` | `www.espn.com/...` |
-| `w88.m.espn.go.com/...` | `www.espn.com/...` |
-| `/esi/scorecenter/feed.esi?...` | `sportscenter.api.espn.com/.../scfeed` |
-
-Path and query are kept exactly, and the scheme is forced to plain `http` — what
-the app speaks anyway, and what avoids TLS on a 2011 baseband. Every other host
-passes through untouched; a logo a busy edge drops is retried once on the other
-CDN name.
-
-The page routes are answered by the tweak itself: **STATS**, **RECAP** and
-**PREVIEW** for a game, a **video**, an **article**, and **standings**. The route
-table, the payloads and the measurements are in
-[docs/PROTOCOL.md](docs/PROTOCOL.md); what is left is in
-[docs/ROADMAP.md](docs/ROADMAP.md).
+3. Open ScoreCenter. To pull its log: `respn/tweak/pull-log.sh <device-ip>`.
 
 ## Build
 
 Theos with the iOS 6.1 SDK. Theos does not accept paths with spaces, so
 `stage-build.sh` copies the tweak to `/tmp` first.
 
-```shell
+```sh
 cd tweak
-./stage-build.sh                     # release .deb, from a space-free path
+./stage-build.sh                      # release .deb, from a space-free path
 clang -fobjc-arc -framework Foundation tests/router_test.m -o /tmp/rt && /tmp/rt
 ```
 
 `-marm` is mandatory (see the Makefile): a Thumb-2 build puts even pointers in
 `__mod_init_func`, iOS 6 dyld calls them as ARM, and the app dies with SIGILL
-before `main()`.
-
-## Logo
-
-`assets/` holds the tweak's mark: an LED dot board spelling **SC** with a dot
-heart under it, on the app icon's oxblood field and diagonal hatch. It carries no
-type at all — no ESPN wordmark, since this tweak is not ESPN. The letters are
-hand-set dot matrices, so they stay readable at 60 px. `python3
-assets/make_logo.py` redraws `logo-1024.png` and the 180/120/114/60 px sizes
-from the same code, with Pillow only.
-
-![RE-SPN logo](assets/icon-180.png)
-
-The mark is served from the repo site as `/repo/assets/icons/respn.png`, which is
-the file `control`'s `Icon:` points at, so Cydia draws it in the package list. The
-same 60 px mark ships in the package as `/Library/RESPN/logo.png`, next to the
-fixtures.
-
-## Not affiliated with ESPN
-
-The ScoreCenter app and its data belong to ESPN. This is a hobby project to keep
-an app you already own working on old hardware.
+before `main()`. How the app talks to its old servers, and how each route is
+answered now, is in [docs/PROTOCOL.md](docs/PROTOCOL.md).
