@@ -1,0 +1,10 @@
+# Freebuff's own workspace marker, not part of the project.
+.freebuff/
+
+# Theos
+.theos/
+packages/
+*.deb
+
+# The second checkout of this repo, if it is ever cloned in place again.
+espnsc-legacy/

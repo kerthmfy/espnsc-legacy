@@ -1,0 +1,12 @@
+Package: dev.kerthmfy.espnrevival
+Name: ESPN Revival
+Version: 0.6.2
+Architecture: iphoneos-arm
+Description: Brings the ESPN ScoreCenter app back to life on iOS 6. ScoreCenter 3.2 asks scores.espn.com, which no longer answers; this tweak rewrites that host to www.espn.com, where ESPN still serves the same JSON, and hands the app the upstream body untouched. Covers the launch bootstrap, the menu and the per-sport scoreboards (NFL, NCAA football, NBA, NCAA basketball, MLB, NHL, Premier League, MLS, LaLiga). The game screen's STATS page is rebuilt from ESPN's own game JSON, and the dead sport=top slug is walked for both the scoreboard and the Headlines tab. Needs the ESPN ScoreCenter app, version 3.2. Not affiliated with ESPN.
+Maintainer: kerthmfy
+Author: kerthmfy
+Section: Tweaks
+Depends: mobilesubstrate
+Homepage: https://github.com/kerthmfy/espnsc-legacy
+Icon: file:///Library/ESPNRevival/logo.png
+Tag: purpose::extension

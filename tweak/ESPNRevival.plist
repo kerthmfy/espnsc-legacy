@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Bundle ids verified from the shipped binaries (2026-12-05), not guessed.
+     iPhone  ScoreCenter 3.2 (386), iphoneos6.0 SDK, armv7, min iOS 5.0
+             Info.plist CFBundleIdentifier = com.espn.ScoreCenter
+     iPad    ScoreCenter 3.1.3, min iOS 5.0
+             Info.plist CFBundleIdentifier = com.espn.ScoreCenterXL
+     The 4.0 rebrand to "SportsCenter" shipped as an update to the same app
+     record, so the iPhone id did not change; only the display name did. -->
+<plist version="1.0">
+<dict>
+	<key>Filter</key>
+	<dict>
+		<key>Bundles</key>
+		<array>
+			<string>com.espn.ScoreCenter</string>
+			<string>com.espn.ScoreCenterXL</string>
+		</array>
+	</dict>
+</dict>
+</plist>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Development tool, not shipped in the repo package: it exists so the app can
+     be driven from the shell while the revival is verified. ScoreCenter only. -->
+<plist version="1.0">
+<dict>
+	<key>Filter</key>
+	<dict>
+		<key>Bundles</key>
+		<array>
+			<string>com.espn.ScoreCenter</string>
+		</array>
+	</dict>
+</dict>
+</plist>

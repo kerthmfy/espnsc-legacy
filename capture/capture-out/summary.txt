@@ -1,0 +1,18 @@
+nfl      http=200  bytes= 254550  events=14  competitions=14  states={'post': 1, 'pre': 13}
+news-nfl http=200  bytes=  33293  articles=6
+ncaaf    http=200  bytes=  79619  events=4   competitions=4   states={'pre': 3, 'post': 1}
+news-ncaaf http=200  bytes=  27982  articles=6
+nba      http=200  bytes=  51314  events=2   competitions=2   states={'post': 2}
+news-nba http=200  bytes=  28401  articles=6
+ncaam    http=200  bytes=  39206  events=2   competitions=2   states={'post': 2}
+news-ncaam http=200  bytes=  34407  articles=6
+mlb      http=200  bytes=  83929  events=16  competitions=16  states={'pre': 16}
+news-mlb http=200  bytes=  20891  articles=6
+nhl      http=200  bytes= 122941  events=4   competitions=4   states={'post': 4}
+news-nhl http=200  bytes=  31148  articles=6
+epl      http=200  bytes=  90232  events=7   competitions=7   states={'pre': 7}
+news-epl http=200  bytes=  21958  articles=6
+mls      http=200  bytes=  15330  events=1   competitions=1   states={'pre': 1}
+news-mls http=200  bytes=  23148  articles=6
+laliga   http=200  bytes=  16433  events=1   competitions=1   states={'post': 1}
+news-laliga http=200  bytes=  26749  articles=6

@@ -1,0 +1,494 @@
+# ESPN ScoreCenter — wire protocol
+
+Two halves. **App side** is recovered from the binary and the probe log, never
+guessed. **Source side** is measured live, route by route.
+
+Status as of 2026-12-05: step 1. `tweak/Tweak.xm` rewrites the dead host names
+to `www.espn.com` and relays ESPN's own JSON untouched — no synthesizer.
+`tweak/ESPNRouter.h` holds the mapping, `tweak/tests/router_test.m` runs it.
+
+---
+
+## The app's route table
+
+The app never hardcodes a path. At launch it asks `startup`, which names its
+`bootStrapURL` (`.../allsports/scorecenter/main`), and `main` carries a 1 MB
+`urlFormats` dictionary that is its entire address book. The entries that
+matter:
+
+| format | template |
+|---|---|
+| `dashboard` | `http://scores.espn.com/allsports/scorecenter/dashboard?[uri]` |
+| `dashboardTop` | `http://scores.espn.com/esi/scorecenter/feed.esi?sport=top&teams=[teams]&games=[games]` |
+| `macro` | `http://scores.espn.com/allsports/scorecenter/details?[uri]` |
+| `singlemacro` | `http://scores.espn.com/allsports/scorecenter/event/build?[uri]` |
+| `videoMacro` | `http://scores.espn.com/allsports/scorecenter/content/build?contentId=[id]` |
+| `aboutSC` | `http://scores.espn.com/allsports/scorecenter/aboutscorecenter?...` |
+| `general` | `http://scores.espn.com/allsports/scorecenter/[uri]` |
+| `favorites` | `http://www.espn.com/composer/myespn?siteId=3` |
+| `story`, `gamecast` | `http://m.espn.com/...` |
+| `alerts` | `http://api.espn.com/alerts/app/library/[uri]` |
+| `team`, `scoreboard`, `flag`, … | `https://a.espncdn.com/combiner/i?img=…[logo]…` |
+
+Launch order: `startup` → `main` → per-screen `dashboard`. So the scoreboard is
+**`dashboard?sport=<slug>`**, not the v1 `/events` route; `[uri]` is a query
+fragment such as `sport=nfl` or `sport=nfl&date=20260906`, supplied by the menu
+JSON in the same document.
+
+### Host swap (what `tweak/ESPNRouter.h` does)
+
+| dialed by the app | answers today | served from |
+|---|---|---|
+| `scores.espn.com/allsports/…` | `403` (CloudFront, origin gone) | `www.espn.com/allsports/…` → 200 |
+| `scores.espn.go.com/allsports/…` | DNS / redirects away | `www.espn.com/allsports/…` → 200 |
+| `w88.m.espn.go.com/…` | DNS `0.0.0.0` | `www.espn.com/…` |
+| `/esi/scorecenter/feed.esi?…` | an ESI **template**, not JSON | `sportscenter.api.espn.com/apis/v1/sportscenter/scfeed?…` → 200 JSON |
+
+`feed.esi` is the only route that needs a substitution. `www.espn.com` returns
+the template's source (`Content-Type: text/esi`), and the template's first branch
+is `$set_redirect('http://sportscenter.api.espn.com/apis/v1/sportscenter/scfeed?'
++ QUERY_STRING)`. Calling that endpoint ourselves returns the `dashboard` +
+`myEvents` envelope the Home tab expects, with no ESI engine involved.
+
+### Scorecard, measured with `ScoreCenter/3.2 CFNetwork/609 Darwin/13.0.0`
+
+| path | `scores.espn.com` | `www.espn.com` |
+|---|---|---|
+| `/allsports/scorecenter/startup` | fail | **200** 531 B |
+| `/allsports/scorecenter/main` | `403` | **200** 1 008 595 B |
+| `/allsports/scorecenter/dashboard?sport=nfl` | `403` | **200** 55 380 B |
+| `/allsports/scorecenter/dashboard?sport=mlb` | `403` | **200** 22 006 B |
+| `/allsports/scorecenter/dashboard?sport=top` | `403` | **503** |
+| `/allsports/scorecenter/dashboard/build?sport=top` | `403` | **503** |
+| `/allsports/scorecenter/dashboard/build?sport=nfl` | `403` | **200** 55 325 B |
+| `/allsports/scorecenter/event/build?eventId=…` | `403` | **200** 6 B (`{}`) |
+| `/esi/scorecenter/feed.esi?sport=top` | ESI source | ESI source; via scfeed **200** 230 B |
+
+### Scoreboard payload
+
+`dashboard` is **not** the v1 envelope. The scores sit in sections:
+
+```
+{ "dashboard": {
+    "omniture", "ads", "subNav": {"jumperNav"},
+    "sections": [ { "type":"events", "header":"Scores", "macroGroup",
+        "refresh":{...},
+        "contents": [ { "contents": [ tile… ] } ] },
+      { "type":"videos" }, { "type":"headlines" }, { "type":"webview" } ] },
+  "isValid", "timeStamp" }
+```
+
+A tile carries `statusType` (`"3"` in the final sample), `gameType`, `note`,
+`tv`, `macro` (`format:"macro"`, `uri:"sport=nfl&id=401873096"`), `buttons[]`
+whose `link.format` is `gamecast`, and `share.text` such as
+`"NFL: FINAL - CHIEFS 17 RAMS 10"`. The tile composes its own score string, so
+the tweak never formats one: it relays the JSON.
+
+Weak spots: `sport=top` is **503** on `www.espn.com`, and `scfeed` answers
+`{"dashboard":{}}` when nothing is live.
+
+### What ScoreCenter 3.2 actually asks (device log, 2026-12-05)
+
+Captured on an iPhone 4S, iOS 6.1.3, with the tweak installed. The live app uses
+`v3/` routes, which are **not** in `main`'s `urlFormats` table — those are the
+older `dashboard?[uri]` form — so the v3 paths were only learned here:
+
+| request | status | bytes |
+|---|---|---|
+| `scores.espn.go.com/allsports/scorecenter/startup?lang=en&timeOffset=480&version=v3` | 200 | 553 |
+| `scores.espn.com/allsports/scorecenter/main?version=v3&lang=en&timeOffset=480` | 200 | 1 010 354 |
+| `scores.espn.com/allsports/scorecenter/v3/dashboard?sport=top&lang=en&timeOffset=480` | 200 | 1 329 |
+| `scores.espn.com/allsports/scorecenter/main/openNotifications?platform=ios&osVersion=6.1.3&deviceType=handset` | 200 | 200 |
+| `scores.espn.com/allsports/scorecenter/v3/events?sport=top&lang=en&timeOffset=480` | **503** | 7 939 |
+| `w88.m.espn.go.com/b/ss/wdgwespmascapps,wdgwespma/0/OIP-2.2.0/...` | 404 | 94 783 |
+| `api.espn.com/alerts/app/library/getUserPrefKeys?apikey=…` | 404 | 97 |
+| `ad.doubleclick.net/adx/m.app.espn.us.sc.top/events;…` | 404 | 43 |
+| `a.espncdn.com/combiner/i?img=/i/teamlogos/nfl/500-dark/scoreboard/<team>.png&w=40` | 200 | 0.9–2 KB ×10 |
+
+### Home probe, with the winning league cached
+
+A full walk is up to seven requests, so the league that answered is remembered
+for **ten minutes** in process memory (`kESPNTopLeagueTTL`); an app restart
+clears it. Cold order is `sport=top` (dead, 503) then the leagues in
+`ESPNTopFallbackLeagues()`; warm order is the cached league first, the rest
+still queued behind it. A cached league that answers with an empty board falls
+straight through to the full walk, and the new winner is cached instead.
+
+The cached path drops the dead `sport=top` candidate entirely, so a warm Home
+load is one request. Device run, one process, Home loaded twice:
+
+```
++ 4.4s  200  24153b  attempts=2  served by sport=nfl    (cold: top->503, nfl)
++27.6s  200  24153b  attempts=1  served by sport=nfl    (warm: straight to nfl)
+```
+
+Two things that only the device showed:
+
+* `w88.m.espn.go.com` is real but it is the **Omniture analytics** beacon
+  (`/b/ss/...`), not an API. Rewriting it to `www.espn.com` turns it into a
+  harmless 404; leaving it alone would stall on a dead DNS name instead.
+* `v3/events?sport=top` is the Home feed and the only slug ESPN dropped. The
+  tweak's second candidate rewrites it to `sport=nfl`, which is why the ten NFL
+  logos appear: the app parsed the payload and built five game tiles.
+* `v3/headlines/build?sport=top` is the Headlines tab's version of the same
+  dead slug, and gets the same walk, with a cache slot of its own
+  (`ESPNTopRouteKey` returns `headlines` vs `events`). The "No headlines
+  currently available" screen predates that fix.
+
+### v3 events payload (the scoreboard)
+
+```
+{ "contents": [ { "header": "…",
+    "contents": [ { "uid", "type", "statusType","gameType","status":"Final",
+      "gameDate", "note", "tv", "sport", "macroHeader",
+      "macro": { "format":"macro", "uri":"sport=nfl&id=401873096" },
+      "competitors": [ { "uid":"28:12","score":"17","winner":"false",
+                          "record":"9-3","name","displayName","location",
+                          "color":"#BE1415",
+                          "logo":{"logoFormat":"scoreboard","logo":"kc"} } ],
+      "buttons", "share": {"text","url"}, "ads", "omniture" } ] } ],
+  "refresh": { "refreshIn": 120, "url": "http://scores.espn.com/…&scope=current&update" } }
+```
+
+`statusType` `"3"` is final, `"2"` in progress, `"1"` pre-game (same encoding as
+`status.id` in the v1 feed). `competitors[]` order is home/away as returned; the
+tile's own `share.text` is the composed scoreline. `refresh.url` points back at
+`scores.espn.com`, so the refresh path is rewritten by the same rule.
+
+### Game detail — the macro screen
+
+Tapping a card pushes `ESPNSCMacroViewController`, built with
+`initWithEvent:adData:` from the event model the card already holds. The card is
+an `ESPNSCMicroView` inside an `ESPNSCEventsCell`; the cell's `touchesEnded:`
+hands the event to its delegate with `eventsCell:didSelectEvent:`. A row
+selection does **not** open it.
+
+Measured on the device 2026-12-05 for `46:401909450` (PHI @ ATL), every request
+`200`:
+
+| request | status | bytes |
+|---|---|---|
+| `scores.espn.com/allsports/scorecenter/details?sport=nba&id=401909450&lang=en&timeOffset=480` | 200 | 6 374 |
+| `scores.espn.com/allsports/scorecenter/v3/util/css` | 200 | 8 603 |
+| `a.espncdn.com/combiner/c?js=jquery-1.7.1.js` | 200 | 139 215 |
+| `a.espncdn.com/mobile/apps/libraries/js/linklanguage/v10/ios.js` | 200 | 8 139 |
+| `a.espncdn.com/combiner/i?img=/i/teamlogos/nba/500-dark/scoreboard/{phi,atl}.png&w=70` | 200 | 2.8–3.6 K |
+
+`details` is the `macro` format from `urlFormats` and is already served by the
+host swap; the other three are the recap `UIWebView`'s own assets, untouched by
+the tweak. The screen draws the score, the quarter line and Game Leaders from
+`details` alone.
+
+The **STATS** button is a different story: it swaps in a modal web view pointing
+at
+
+```
+http://m.espn.com/nba/gamecast?gameId=401909450&appsrc=sc&gcSection=boxscore&lang=en&timeOffset=480
+```
+
+which answers `200` with 742 KB — a 2026 ESPN web app that then pulls ~100
+`cdn1.espn.net/fitt/<hash>-release-12-03-2026.2.0.6184/…` chunks, a 2.8 MB JS
+bundle and `dcf.espn.com` ad bootstrap. On iOS 6 it renders blank. That route is
+outside the revival's scope as it stands: the `scores.espn.com` side is fine, the
+page served behind it is simply newer than the device's web view (see
+`capture/screens/scorecenter-stats-gamecast-blank-2026-12-05.png`).
+
+---
+
+## Fallback: the keyed v1 API still answers
+
+Measured 2026-12-05, after the tables below were written. `api.espn.com` returns
+`401` only when the query has **no `apikey`**. Send the key that is compiled into
+ScoreCenter 3.2 (`uwdsx56xd2grh4hjs3xmpbkw`, found in the binary next to
+`registerUser` / `getTeamGameAlerts`) and it answers `200` with the *native*
+envelope:
+
+| route | result |
+|---|---|
+| `/v1/sports?apikey=...` | `200`, 3 780 216 B — every sport, every league, with today's events |
+| `/v1/sports/basketball/nba/events?apikey=...` | `200`, 7 759 B — 2 events |
+| `/v1/sports/basketball/nba/news?apikey=...` | `200`, 475 161 B — 10 headlines |
+
+Shape, which is what the app parses:
+
+```
+{ "sports": [ { "name","slug","id","uid",
+    "leagues": [ { "name","slug","abbreviation","id","uid","groupId","shortName",
+      "events": [ { "id","uid","date","season","timeValid",
+        "competitions": [ { "id","uid","date","timeValid","stats","period","clock",
+          "status": { "id","description","detail","shortDetail","state" },
+          "competitors": [ { "type","score","homeAway","isWinner",
+                              "team": {...} } ] } ] } ] } ] } ],
+  "timestamp", "status" }
+```
+
+`score` is a **number** here, not the string `site.api.espn.com` returns, and the
+winner flag is `isWinner`, not `winner`. The ScoreCenter 3.2 scoreboard does not
+use this route (it uses `dashboard` above), but the schema matches the era and
+is the fallback if `dashboard` ever goes the way of `scores.espn.com`.
+
+---
+
+## Source side — keyless fallback (measured 2026-12-05)
+
+Base: `https://site.api.espn.com/apis/site/v2/sports/<sport>/<league>/`
+
+### Required headers
+
+```
+Accept: application/json
+User-Agent: Mozilla/5.0 (iPhone; CPU iPhone OS 6_1_3 like Mac OS X) ...
+```
+
+**The `Accept` header is not optional.** `football/nfl/scoreboard` answers
+`403` (442 bytes) without it and `200` with it. All other leagues answered
+without it during capture, but send it everywhere; it costs nothing and the
+difference looks like an edge rule, not a per-league rule.
+
+### The 403 that is not about the request
+
+Some Akamai edges answer a perfectly good site API URL with `403` and
+`Server: AkamaiGHost`, `Content-Type: text/html`, an `Access Denied` page and
+an `errors.edgesuite.net` reference. Measured on the 4S on 2026-12-05 with the
+same request, seconds apart:
+
+```
+football/nfl          ip=1.37.69.64     200  58 713
+football/canada        ip=1.37.69.64     400     102   (not a league)
+basketball/nhl         ip=23.54.155.140  403     437   Access Denied
+site.web.api.espn.com  ip=52.35.197.213  200  58 713
+```
+
+So `site.api.espn.com` resolves to a pool of edges where some serve the route
+and some refuse it, and the same payload is served on the second name,
+`site.web.api.espn.com` (a different pool: `52.35.197.213`,
+`184.36.193.166`, `32.184.150.82`). A `403` is therefore retried once on the
+other name before the candidate counts as a miss; it is not the league saying
+no. `https://` on that name does not work at all from iOS 6 (`000`, empty), so
+the retry stays plain `http`.
+
+### Endpoints
+
+| route | path | size |
+|---|---|---|
+| scoreboard | `<sport>/<league>/scoreboard` | 15 KB – 255 KB |
+| news | `<sport>/<league>/news` | 28 KB – 33 KB |
+
+### League slugs (all verified 200)
+
+| app league | sport path | league path | events | bytes |
+|---|---|---|---|---|
+| NFL | `football` | `nfl` | 14 | 254 550 |
+| NCAA Football | `football` | `college-football` | 4 | 79 619 |
+| NBA | `basketball` | `nba` | 2 | 51 314 |
+| NCAA Basketball | `basketball` | `mens-college-basketball` | 2 | 39 206 |
+| MLB | `baseball` | `mlb` | 16 | 83 929 |
+| NHL | `hockey` | `nhl` | 4 | 122 941 |
+| Premier League | `soccer` | `eng.1` | 7 | 90 232 |
+| MLS | `soccer` | `usa.1` | 1 | 15 330 |
+| LaLiga | `soccer` | `esp.1` | 1 | 16 433 |
+
+Event counts are a snapshot of one day and will be 0 on quiet days. A route
+must render an empty scoreboard for `n=0`, not fall back to a fixture: the
+app's own empty state is the correct UI.
+
+### Scoreboard schema (common across all nine)
+
+```
+{
+  "leagues": [ { "id","uid","name","abbreviation","slug","season" } ],
+  "season":  { "year","type","name" },
+  "day":     "YYYY-MM-DD",              // absent on ncaam/mls/laliga sometimes
+  "week":    { "number" },              // football only
+  "events":  [ {
+      "id","uid","date","name","shortName",
+      "season", "week"?, "links", "venue"?, "weather"?,
+      "status": {
+        "clock","displayClock","period",
+        "type": { "state":"pre|in|post", "completed", "detail", "shortDetail" }
+      },
+      "competitions": [ {
+          "id","uid","date","startDate"?, "attendance"?, "timeValid",
+          "neutralSite", "conferenceCompetition", "recent",
+          "venue", "broadcasts"?, "tickets"?, "format"?, "notes"?,
+          "competitors": [ {
+              "id","uid","type","order","homeAway",
+              "winner": bool?,             // absent before the game starts
+              "score": "24",               // string, not a number
+              "linescores": [ {"value": 7} ],   // football/basketball/hockey
+              "records": [ {"type","summary"} ],
+              "curatedRank": { "current" },      // college only
+              "hits","errors",                   // baseball only
+              "team": { "id","uid","abbreviation","displayName",
+                        "shortDisplayName","name","location","color",
+                        "alternateColor","logo" },
+              "statistics", "leaders", "probables"
+          } ]
+      } ]
+  } ]
+}
+```
+
+Notes for the synthesizer:
+
+* `competitors` is always 2 for team sports but is **not ordered** — the home
+  side is the one with `"homeAway":"home"`, never index 1.
+* `score` is a string. Transpose carefully; the 2012 UI right-aligns digits.
+* `winner` is absent (not `false`) before a game starts. Treat absent as false,
+  and do not render a "L" from it during `state:"pre"`.
+* `status.type.state` is the only reliable live/pre/post flag. `completed` sits
+  beside it and is redundant.
+* Sports differ in detail: baseball adds `hits`/`errors`, college adds
+  `curatedRank`, soccer adds `form`/`leaders`, hockey adds `probables`. Anything
+  the app does not draw should be dropped in the tweak, not passed along.
+
+### News schema
+
+```
+{ "header": "...", "link": {...},
+  "articles": [ { "id","nowId","contentKey","dataSourceIdentifier","type",
+                  "headline","description","lastModified","published",
+                  "images":[{"url","width","height","caption"}],
+                  "categories":[{"type","description"}],
+                  "byline"?, "links": {...} } ] }
+```
+
+6 articles per league in the capture. `images[].url` is HTTPS on ESPN's CDN, so
+the tweak fetches it and hands the app a plain-HTTP or cached image exactly as
+imdb-revival does for TMDB posters.
+
+### Refresh policy
+
+* Live game in progress (`state:"in"`): the app's own refresh interval, floor
+  15 s.
+* All games `pre` or `post`: 60–120 s is enough; the data changes slowly.
+* Cache per `<sport>/<league>` in `NSCachesDirectory`. Respect the app's own
+  pull-to-refresh by bypassing the cache on an explicit reload.
+* Never cache an empty scoreboard for long — the next tick may have games.
+
+---
+
+## App side
+
+Recovered from the binaries and from the live bootstrap; the probe log now only
+confirms it. Anything still unchecked is a question for the next device run.
+
+### Identity — VERIFIED (read from the shipped binaries, 2026-12-05)
+
+Two archives were downloaded and their `Payload/*.app/Info.plist` read with
+`plistlib`; the values below are copied from those files, not from a list.
+
+| build | `CFBundleIdentifier` | version | min iOS | SDK | arch |
+|---|---|---|---|---|---|
+| iPhone 3.2 (386) | **`com.espn.ScoreCenter`** | 3.2 / 386 | 5.0 | iphoneos6.0 | arm_v7 |
+| iPad 3.1.3 | **`com.espn.ScoreCenterXL`** | 3.1.3 | 5.0 | iphoneos5.0 | arm_v7 |
+| iPhone 2.4.0 (358) | `com.espn.ScoreCenter` | 2.4.0 / 358 | 3.1.3 | iphoneos5.0 | arm_v7 |
+
+The iPhone id is stable across 2.4 → 3.2. The 4.0 rebrand to **SportsCenter**
+(Nov 2013) shipped as an *update to the ScoreCenter app record*, so the iPhone
+bundle id did not change; the display name did. Filter on the id, never on the
+name.
+
+- [x] Bundle id → `tweak/ESPNRevival.plist` `Filter.Bundles`:
+      `com.espn.ScoreCenter` (iPhone) and `com.espn.ScoreCenterXL` (iPad).
+      The `.XL` suffix is the only difference, and it is the easy way to break
+      the filter — a plain `com.espn.ScoreCenter` does not match the iPad app.
+- [x] Version being revived: **3.2, build 386** — the last ScoreCenter-branded
+      iPhone build, compiled against the iOS 6.0 SDK, so it is the native match
+      for an iOS 6 device. 2.4.0 is the fallback if a device only has that.
+- [x] iPhone/iPad. Both exist and are separate apps; the filter carries both.
+
+### Hosts — from the 3.2 binary (3.2, build 386)
+
+Only three hosts are in the executable, and one of them is the API:
+
+| string | role | today |
+|---|---|---|
+| `http://scores.espn.go.com/allsports/scorecenter/startup` | `ESPNSCDefaultStartupURL` in Info.plist — the launch call | **301** → `www.espn.com/…/startup`, **200** JSON |
+| `w88.m.espn.go.com` | a base name compiled into the app; not used by any of the 35 `urlFormats` in the live bootstrap | DNS → **0.0.0.0** |
+| `http://espn.go.com`, `a.espncdn.com` | an in-app web view (link-language shim) and images | 301 / 200 |
+
+Earlier notes in this file said `w88.m.espn.go.com` was the API base. That was
+wrong, and the live bootstrap settles it: no path is ever built on `w88`, and
+the scoreboard route is `scores.espn.com/allsports/scorecenter/dashboard`. The
+real finding is the one in "The app's route table" above — that host is dead
+while `www.espn.com` still serves its paths.
+
+`api.espn.com` is not in the 3.2 binary either; it appears only inside the
+`urlFormats` the app downloads at runtime, for `/alerts/app/library/`. The key
+`uwdsx56xd2grh4hjs3xmpbkw` in the binary goes with the alert-registration
+constants (`registerUser`, `getTeamGameAlerts`, `events`) and is still accepted
+by that host today — see the fallback section.
+
+No URL path literal exists in the executable: `URLWithFormat:andParameters:` on
+`ESPNSCURLFactory` fills templates from `_urlFormats`, `NSDictionary`, fed by
+`main`. That is why a strings dump shows a host and no routes, and why `main`
+had to be fetched to get the table.
+
+### Requests
+
+Run the probe, then for each logged URL record: method, query keys, body,
+response `Content-Type` the app expects (`application/json`? XML? plist?).
+
+- [x] Scoreboard route: `dashboard?sport=<slug>`, where `<slug>` is `nfl`,
+      `mlb`, `nba`, … straight out of the menu JSON. Named by slug, not by id.
+- [x] News: a `headlines` section inside the same `dashboard` payload; there is
+      no separate news call in `urlFormats`.
+- [x] Logos: `urlFormats.team` / `.scoreboard` / `.flag` →
+      `https://a.espncdn.com/combiner/i?img=/i/teamlogos/[sport]/500/[logo].png`.
+- [x] Bootstrap: `startup` → `bootStrapURL` → `main` (`urlFormats`, `menu`,
+      `constants`, `ads`, `alerts`, `settings`, `omniture`).
+- [x] Auth: the app sends `apikey=uwdsx56xd2grh4hjs3xmpbkw` (embedded in the
+      binary) on `api.espn.com` alerts calls. Scoreboards need no key.
+- [x] Transport: **AFNetworking 1.x over `NSURLConnection`**
+      (`AFHTTPClient`, `AFHTTPRequestOperation`, `AFJSONRequestOperation`,
+      `AFURLConnectionOperation` are all in the binary), so an `NSURLProtocol`
+      sees every request. No socket hook needed.
+
+### Response shapes
+
+Recover with the `tools/re/` pipeline from ug-revived, copied here as
+`tools/re/` once the binary is in hand:
+
+```sh
+lipo ScoreCenter -thin armv7 -output ScoreCenter.armv7
+otool -oV ScoreCenter.armv7 > objc.txt
+python3 tools/re/objc2h.py objc.txt > classes.txt
+otool -tV ScoreCenter.armv7 > disasm.txt
+python3 tools/re/annot.py ScoreCenter.armv7 disasm.txt objc.txt > ann.txt
+python3 tools/re/meth.py ann.txt 'SomeModel initWithDictionary'
+```
+
+- [x] Top-level envelope: `{"dashboard":{"sections":[…],"subNav":…},"isValid","timeStamp"}`.
+- [x] Tile keys: `statusType`, `gameType`, `note`, `tv`, `macro.uri`, `buttons[]`,
+      `share.text`. Full shape in "Scoreboard payload" above.
+- [x] Score formatting: the tile's own `share.text` is `"NFL: FINAL - CHIEFS 17
+      RAMS 10"`, so the app receives composed text, not two numbers to join.
+- [x] Dates: as `YYYYMMDD` in the menu/subNav `uri` values
+      (`sport=nfl&date=20260906`), not epoch and not ISO.
+- [ ] Empty-state and error-state shapes the app understands on a **live**
+      `{ "dashboard": {} }` — needs one device run.
+
+### Fixtures
+
+`tweak/layout/Library/ESPNRevival/fixtures/<slug>.json` is served for a
+matching route. Slug comes from the request path with non-alphanumerics
+collapsed, e.g. `/v1/sports/basketball/nba/events` →
+`v1-sports-basketball-nba-events.json`. Fixtures in this repo are ESPN's own
+public data, not app content, so they are safe to commit.
+
+---
+
+## Tools
+
+```sh
+capture/run-capture.sh /tmp/espn     # live capture, one file per league
+tweak/pull-log.sh <device-ip>        # copy Documents/espn-probe.jsonl here
+
+cd tweak                                            # check the host swap
+clang -fobjc-arc -framework Foundation tests/router_test.m -o /tmp/rt && /tmp/rt
+```
+
+`capture/capture.py` writes `<league>.json` plus `summary.txt` with sizes, event
+counts and the required-header check, so a league that starts 403ing is obvious
+in a diff.

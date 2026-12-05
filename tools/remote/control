@@ -1,0 +1,9 @@
+Package: dev.kerthmfy.espnremote
+Name: ESPN Remote (dev)
+Version: 0.1.0
+Architecture: iphoneos-arm
+Description: Development-only command channel into ESPN ScoreCenter, used to drive the app's own UIKit objects while verifying the revival. Not part of the revival itself.
+Maintainer: kerthmfy
+Author: kerthmfy
+Section: Tweaks
+Depends: mobilesubstrate
