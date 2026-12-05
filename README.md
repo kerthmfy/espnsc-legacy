@@ -2,8 +2,6 @@
 
 # RE-SPN
 
-Brings the ESPN ScoreCenter 3.2 app back to life on iOS 6.
-
 RE-SPN is a MobileSubstrate tweak that answers the app's old requests on the
 device itself, using ESPN's own JSON as the source. ScoreCenter asks
 `scores.espn.com` for everything it draws, and that host now answers **403**; the
