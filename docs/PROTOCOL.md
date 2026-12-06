@@ -276,12 +276,14 @@ myESPN panel *is* the Home, and hiding it left a flat grey screen instead of a
 screen with a sign-in. The **Sign In** panel stays, and the nav bar's **SIGN IN**
 button opens ESPN's own login page, which no longer loads (see *Sign in* below).
 
-Since 1.1.0 RE-SPNPad also selects the first sport in the drawer 2.5 s after the
-app's first request, with the same `selectRowAtIndexPath` a row tap makes (section
-2 is the sports list). Signed out, the app's Home is the myESPN panel, which has
-nothing to draw, so without this the app opened blank: the scores are one row down.
-1.2.0 drops the pick and its launch timer again; a sport tapped in the drawer
-draws its board as before.
+Since 1.9.8 RE-SPNPad selects the first sport in the drawer 2.5 s after launch,
+with the same `selectRowAtIndexPath` a row tap makes (section 2 is the sports
+list), and closes the drawer again. Signed out, the app's Home is the myESPN
+panel, which has nothing to draw, and the app does not restore the sport it last
+had after a hard restart either, so without this the app opened on a flat grey
+page; with it the app opens on a board. (1.1.0 had the same pick, 1.2.0 dropped
+it, and 1.9.8 brings it back at the user's request: a sport tapped in the drawer
+draws its board as before.)
 Measured on the iPad on 2026-12-06, one run of 75 requests: the boards for
 `dashboard?sport=mlb` and `dashboard?sport=auto&groupId=2` both answered 200, a
 game's `details?sport=auto&id=202602044256` answered 200 (4 702 B),

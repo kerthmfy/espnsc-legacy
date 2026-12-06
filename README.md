@@ -9,7 +9,8 @@ Not affiliated with ESPN.
 ## What works
 
 - Home, the drawer and every sport's scoreboard, with team logos (signed out, the
-  iPad's Home is its myESPN panel: the scores are one sport down in the drawer)
+  iPad's Home is its myESPN panel, so the app opens on the first sport's board
+  instead; the drawer still opens every other sport)
 - Headlines, from ESPN's live news, on both apps: the iPad's board
   swaps its July 2015 payload items for the live ones
 - Videos: ESPN's live clips, and a tapped clip plays on the device; the

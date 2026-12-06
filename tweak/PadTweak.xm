@@ -569,8 +569,66 @@ static void PadFitBoardSoon(void) {
     });
 }
 
+// Signed out the app's Home is the myESPN panel, which has nothing to draw: it
+// opens on a flat grey page. The sport the app last had open is not restored
+// after a hard restart either, so the first sport in the drawer is selected here
+// with the same tableView:didSelectRowAtIndexPath: a row tap makes, and the
+// board opens in its place. The pick runs after the app's first request, because
+// the drawer's table only exists once the app is up.
+@interface ETRSlidingMenuViewController : UIViewController
+- (void)toggleMenu;
+@property (nonatomic, assign, readonly, getter=isMenuShowing) BOOL menuShowing;
+@end
+
+static void PadPickSportInDrawer(void) {
+    UIWindow *window = [[UIApplication sharedApplication] keyWindow];
+    if (!window) return;
+    NSMutableArray *stack = [NSMutableArray arrayWithObject:window];
+    while ([stack count]) {
+        UIView *view = [stack lastObject];
+        [stack removeLastObject];
+        if ([view isKindOfClass:[UITableView class]]) {
+            UITableView *table = (UITableView *)view;
+            id delegate = [table delegate];
+            if ([NSStringFromClass([delegate class]) rangeOfString:@"MenuTableViewController"].location == NSNotFound)
+                goto next;
+            if (![delegate respondsToSelector:@selector(tableView:didSelectRowAtIndexPath:)])
+                goto next;
+            if ([table numberOfSections] <= 2 || [table numberOfRowsInSection:2] == 0)
+                goto next;
+            // Section 2 is the sports list; row 0 is the one in season first.
+            [delegate tableView:table
+                didSelectRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:2]];
+            PadLog(@"picked", @"first sport", nil, 0, 0, 0);
+            return;
+        }
+    next:
+        [stack addObjectsFromArray:[view subviews]];
+    }
+}
+
+static void PadOpenOnABoard(void) {
+    id root = [[[UIApplication sharedApplication] keyWindow] rootViewController];
+    if (![root isKindOfClass:NSClassFromString(@"ETRSlidingMenuViewController")]) return;
+    [(ETRSlidingMenuViewController *)root toggleMenu];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.9 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        PadPickSportInDrawer();
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.9 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            id menu = [[[UIApplication sharedApplication] keyWindow] rootViewController];
+            if ([menu isKindOfClass:NSClassFromString(@"ETRSlidingMenuViewController")] &&
+                [(ETRSlidingMenuViewController *)menu isMenuShowing])
+                [(ETRSlidingMenuViewController *)menu toggleMenu];
+        });
+    });
+}
+
 %ctor {
     @autoreleasepool {
         [NSURLProtocol registerClass:[RESPNPadProtocol class]];
+        // The Home is chosen once the app is up, not before its drawer exists.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{ PadOpenOnABoard(); });
     }
 }
