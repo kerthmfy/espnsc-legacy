@@ -345,6 +345,16 @@ own (a CSS circle with a triangle over it) that links to the clip's plain mp4
 tap opens the device's player either way. The poster is the clip's own
 `posterImages.default.href` (`200`, 29 835 B, 576×324), not the thumbnail.
 
+Why the iPad needed that where the iPhone did not: the iPhone's web view shows the
+`<video>`'s own native controls and plays the HLS on a tap (that is the
+`capture/screens/scorecenter-video-page-2026-12-06.png` page), while the iPad
+app's macro web view draws the poster and never puts the video's native control on
+screen, and its `webView:shouldStartLoadWithRequest:navigationType:` swallows a
+link out of the page — so a button that navigated to the mp4 was a dead tap. The
+button now calls the video element's own `play()` instead
+(`onclick`, a user gesture, no navigation), and the mp4 is kept for the player
+that a tap opens.
+
 The **Cold Hard Facts** cell is the app's own Coors Light module, and it is
 static: every request to `headlines/modules/chf` answers the same 4 166-B page
 with the same 2015 fact ("On Leap Day, Russell Westbrook recorded his 20th

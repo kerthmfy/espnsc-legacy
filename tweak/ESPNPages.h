@@ -342,23 +342,22 @@ static NSString *ESPNVideoHTML(NSData *json) {
     NSString *poster = ESPNStringValue(
         ESPNDictValue(ESPNDictValue(clip, @"posterImages"), @"default"), @"href");
     if ([poster length] == 0) poster = ESPNStringValue(clip, @"thumbnail");
-    NSString *mp4 = ESPNStringValue(source, @"href");
-    if ([mp4 length] == 0) mp4 = ESPNStringValue(ESPNDictValue(source, @"HD"), @"href");
     // Plain http, as everywhere else here: the 2011 stack's TLS is what this
     // device cannot be relied on for, and ESPN's CDN answers http as well.
     if ([[hls lowercaseString] hasPrefix:@"https://"])
         hls = [@"http://" stringByAppendingString:[hls substringFromIndex:8]];
     if ([[poster lowercaseString] hasPrefix:@"https://"])
         poster = [@"http://" stringByAppendingString:[poster substringFromIndex:8]];
-    if ([[mp4 lowercaseString] hasPrefix:@"https://"])
-        mp4 = [@"http://" stringByAppendingString:[mp4 substringFromIndex:8]];
     NSMutableString *body = [NSMutableString string];
     [body appendString:@"<div class=bar>VIDEO</div><div class=story>"];
-    [body appendFormat:@"<div class=player><video controls=\"controls\" width=\"100%%\""
+    [body appendFormat:@"<div class=player><video id=v controls=\"controls\" width=\"100%%\""
                        " poster=\"%@\" src=\"%@\"></video>",
                        ESPNHTMLEscape(poster ?: @""), ESPNHTMLEscape(hls)];
-    if ([mp4 length])
-        [body appendFormat:@"<a class=play href=\"%@\">&#9654;</a>", ESPNHTMLEscape(mp4)];
+    // The button plays the video element itself: a tap is the gesture iOS 6
+    // wants for that, and nothing navigates, so a web view whose delegate
+    // swallows its links (the iPad app's does) still starts the clip.
+    [body appendString:@"<a class=play href=\"#\" onclick=\"var v=document.getElementById('v');"
+                   "if(v){v.play();}return false;\">&#9654;</a>"];
     [body appendString:@"</div>"];
     if ([headline length]) [body appendFormat:@"<h2>%@</h2>", ESPNHTMLEscape(headline)];
     if ([description length]) [body appendFormat:@"<p>%@</p>", ESPNHTMLEscape(description)];

@@ -632,6 +632,16 @@ the device's own player opens. The poster is also the real one now, the clip's
 fallen back to the small thumbnail because that field is an object
 (`{href,width,height}`) and a string read from it was always nil.
 
+The iPhone's page plays where the iPad's did not, and the page is the same one, so
+the difference is the web view: the iPhone's shows the `<video>`'s own native
+controls and starts the HLS on a tap
+(`capture/screens/scorecenter-video-page-2026-12-06.png`), while the iPad app's
+macro web view shows the poster and never puts the video's native control on
+screen, and its `webView:shouldStartLoadWithRequest:navigationType:` swallows a
+link out of the page — so the button that navigated to the mp4 was a dead tap.
+The button calls the video element's own `play()` instead (a user gesture, no
+navigation), which starts the clip the same way on both.
+
 Measured after: the Videos panel draws its frames
 (`capture/screens/scorecenter-ipad-videos-2026-12-06.png`), and a tapped clip
 opens `m.espn.com/general/video?vid=<id>`, which the story/clip branch of
