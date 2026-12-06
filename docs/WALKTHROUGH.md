@@ -34,14 +34,16 @@ are not part of the package:
 scshot() { ssh ... root@192.168.100.130 "scshot $1"; scp ... root@192.168.100.130:$1 $1; }
 ```
 
-The screenshot that mattered was `capture/screens/scorecenter-ipad-nba-split-2026-12-06.png`:
-VIDEOS, HEADLINES and STANDINGS side by side, the last one full of
+The screenshot that mattered is
+`capture/screens/scorecenter-ipad-standings-json-2026-12-06.png`: VIDEOS,
+HEADLINES and STANDINGS side by side, the last one full of
 `{"name":"","abbreviation":"","children":[...]}`, which is the standings
-payload verbatim.
+payload verbatim. The same panel after the work here is
+`capture/screens/scorecenter-ipad-standings-page-2026-12-06.png`.
 
-Two other things were visible in the same shot and are covered in section 7:
-the three panels were 252, 247 and 240 pt wide (739 of 768), and the board
-stopped 66 pt above the window's bottom.
+Two other things showed up while measuring and are covered in section 7:
+the three panels were 252, 247 and 240 pt wide (739 of 768) before the fit, and
+the board stopped 66 pt above the window's bottom.
 
 ## 2. Read the app's view tree
 

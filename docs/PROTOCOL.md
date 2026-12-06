@@ -326,7 +326,10 @@ iPhone draws from that JSON — one builder, `tweak/ESPNPages.h`, for both dylib
 and answers the request with it and `Content-Type: text/html`. Measured on the
 iPad: `standings/build?sport=mlb` logged 4 130 B after (the page) where it logged
 165 175 B before (the payload), and the panel draws American League and National
-League with `NYY 93 68 .578 4.5` and the rest. Three things this took:
+League with `NYY 93 68 .578 4.5` and the rest
+(`capture/screens/scorecenter-ipad-standings-page-2026-12-06.png`, against
+`scorecenter-ipad-standings-json-2026-12-06.png` before it). Three things
+this took:
 
 * The upstream headers must lose `Content-Encoding`, `Content-Length` and
   `Transfer-Encoding`: NSURLConnection has already decompressed the body, and a
