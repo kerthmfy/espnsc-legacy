@@ -317,6 +317,30 @@ board asks `standings/build?sport=auto` and is handed
 2026 races (Clash at Bowman Gray through Texas) under the season strip. Its scores
 come from `dashboard?sport=auto&groupId=2`, which answers `200` (64 176 B).
 
+### The iPad's standings panel, 2026-12-06
+
+That panel is a `UIWebView` of the app's, 341 pt wide in landscape (240 in
+portrait, and a third of the screen either way), and it drew `standings/build`'s
+answer as text: the site API's JSON. Since 1.5.0 RE-SPNPad builds the page the
+iPhone draws from that JSON — one builder, `tweak/ESPNPages.h`, for both dylibs —
+and answers the request with it and `Content-Type: text/html`. Measured on the
+iPad: `standings/build?sport=mlb` logged 4 130 B after (the page) where it logged
+165 175 B before (the payload), and the panel draws American League and National
+League with `NYY 93 68 .578 4.5` and the rest. Three things this took:
+
+* The upstream headers must lose `Content-Encoding`, `Content-Length` and
+  `Transfer-Encoding`: NSURLConnection has already decompressed the body, and a
+  web view told `gzip` crashed the app (`EXC_BAD_ACCESS` in WebKit) on the first
+  page. The JSON endpoints never noticed, because they parse the bytes.
+* A page laid out at `device-width` lays itself out at the **screen's** width in
+  a 6.1.3 `UIWebView`, not at the view's frame: 768 pt in a 341-pt panel, so
+  `TEAM` filled the panel and W, L, PCT and GB sat outside it. The page takes a
+  width now, and the tweak passes the panel's own (`micro view width / 3`):
+  `width=341,initial-scale=1`.
+* Its racing table is picked from the payload, not from the sport: entries with
+  `athlete` draw `POS DRIVER PTS` (`rank`, `championshipPts`), entries with
+  `team` draw `TEAM W L PCT GB`.
+
 ## Fallback: the keyed v1 API still answers
 
 Measured 2026-12-05, after the tables below were written. `api.espn.com` returns

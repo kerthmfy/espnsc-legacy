@@ -41,6 +41,7 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import "ESPNRouter.h"   // host swap; checked by tests/router_test.m
+#import "ESPNPages.h"    // the pages both dylibs draw
 
 static NSString *const kFixtureDir = @"/Library/RESPN/fixtures";
 static NSString *const kHandledKey = @"RESPNHandled";
@@ -157,45 +158,8 @@ static void ESPNLog(NSString *method, NSString *url, NSString *dialed,
     ESPNLogLine(line);
 }
 
-#pragma mark - the box score page
+#pragma mark - the videos list
 
-// STATS used to be an ESPN page. It is now a 2026 client-rendered app, so this
-// builds the page the 2012 web view can actually draw, from the same game's
-// JSON. Deliberately plain: one stylesheet in the head, tables, no script -- the
-// UIWebView on 6.1.3 has no ES6 and no flexbox.
-static NSString *ESPNHTMLEscape(NSString *s) {
-    if (![s isKindOfClass:[NSString class]] || [s length] == 0) return @"";
-    NSMutableString *out = [NSMutableString stringWithString:s];
-    NSRange all;
-    all = NSMakeRange(0, [out length]);
-    [out replaceOccurrencesOfString:@"&" withString:@"&amp;" options:0 range:all];
-    all = NSMakeRange(0, [out length]);
-    [out replaceOccurrencesOfString:@"<" withString:@"&lt;" options:0 range:all];
-    all = NSMakeRange(0, [out length]);
-    [out replaceOccurrencesOfString:@">" withString:@"&gt;" options:0 range:all];
-    all = NSMakeRange(0, [out length]);
-    [out replaceOccurrencesOfString:@"\"" withString:@"&quot;" options:0 range:all];
-    return out;
-}
-
-static NSString *ESPNStringValue(id dict, NSString *key) {
-    if (![dict isKindOfClass:[NSDictionary class]]) return nil;
-    id v = [(NSDictionary *)dict objectForKey:key];
-    if ([v isKindOfClass:[NSString class]]) return v;
-    if ([v isKindOfClass:[NSNumber class]]) return [v stringValue];
-    return nil;
-}
-
-static NSArray *ESPNArrayValue(id dict, NSString *key) {
-    if (![dict isKindOfClass:[NSDictionary class]]) return nil;
-    id v = [(NSDictionary *)dict objectForKey:key];
-    return [v isKindOfClass:[NSArray class]] ? v : nil;
-}
-static NSDictionary *ESPNDictValue(id dict, NSString *key) {
-    if (![dict isKindOfClass:[NSDictionary class]]) return nil;
-    id v = [(NSDictionary *)dict objectForKey:key];
-    return [v isKindOfClass:[NSDictionary class]] ? v : nil;
-}
 // A clip's length arrives as seconds from the site API and as "(0:30)" from the
 // app's own feed. The Videos tab is fed the shape it already parses.
 static NSString *ESPNDurationText(id value) {
@@ -205,38 +169,6 @@ static NSString *ESPNDurationText(id value) {
     if (seconds <= 0) return nil;
     return [NSString stringWithFormat:@"(%ld:%02ld)", (long)(seconds / 60),
             (long)(seconds % 60)];
-}
-
-static NSString *ESPNBoxScorePage(NSString *title, NSString *body) {
-    return [NSString stringWithFormat:
-        @"<!DOCTYPE html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-         "<title>%@</title><style>"
-         "body{margin:0;background:#0e0e0e;color:#f2f2f2;font:12px Helvetica,Arial,sans-serif;"
-         "-webkit-text-size-adjust:none}"
-         ".bar{background:#a11111;background:-webkit-gradient(linear,left top,left bottom,"
-         "from(#c81717),to(#8c0d0d));border-bottom:1px solid #000;padding:7px 8px;"
-         "font-weight:bold;font-style:italic;letter-spacing:.5px;text-shadow:0 -1px 0 #5a0000}"
-         ".score{display:table;width:100%%;padding:8px}"
-         ".score .t{display:table-row}"
-         ".score .t span{display:table-cell;padding:2px 0;font-size:15px}"
-         ".score .t .s{text-align:right;font-weight:bold}"
-         ".status{color:#9a9a9a;font-size:11px;padding:0 8px 8px}"
-         ".h{color:#bdbdbd;font-size:11px;font-weight:bold;letter-spacing:1px;"
-         "padding:10px 8px 4px;border-top:1px solid #2a2a2a}"
-         "table{width:100%%;table-layout:fixed;border-collapse:collapse;font-size:9px}"
-         "th{color:#8d8d8d;font-weight:normal;text-align:right;padding:3px 1px;"
-         "white-space:nowrap;border-bottom:1px solid #333}"
-         "th.n,td.n{text-align:left}"
-         "td{text-align:right;padding:3px 1px;white-space:nowrap;"
-         "border-bottom:1px solid #1c1c1c;overflow:hidden}"
-         "tr:nth-child(even) td{background:#161616}"
-         ".none{padding:14px 8px;color:#aaa}"
-         ".story{padding:0 8px 12px;font-size:12px;line-height:1.45;color:#ddd}"
-         ".story h2{font-size:15px;line-height:1.3;color:#fff;margin:4px 0 6px}"
-         ".story p{margin:0 0 9px}"
-         ".story .by{color:#8d8d8d;font-size:10px;margin-bottom:10px}"
-         ".story a{color:#79b8ff;text-decoration:none}"
-         "</style></head><body>%@</body></html>", title, body];
 }
 
 // Away first, then home, matching the score header the app itself draws. The
@@ -493,72 +425,6 @@ static NSString *ESPNVideoHTML(NSData *json) {
     if ([description length]) [body appendFormat:@"<p>%@</p>", ESPNHTMLEscape(description)];
     [body appendString:@"</div>"];
     return ESPNBoxScorePage(@"Video", body);
-}
-
-// One stat by its name: the site API sends `stats[]` as name/displayValue pairs,
-// so the column is found by name and nothing about a sport is assumed.
-static NSString *ESPNStatValue(NSArray *stats, NSString *name) {
-    for (NSDictionary *stat in stats) {
-        if (![stat isKindOfClass:[NSDictionary class]]) continue;
-        if ([ESPNStringValue(stat, @"name") caseInsensitiveCompare:name] == NSOrderedSame)
-            return ESPNStringValue(stat, @"displayValue");
-    }
-    return nil;
-}
-
-// The standings tab: one block per conference, one row per team. The payload is
-// the site API's v2 standings -- children[] of conferences, each carrying its own
-// standings.entries[] with the team and its stats.
-static NSString *ESPNStandingsHTML(NSData *json) {
-    id root = nil;
-    if ([json length]) root = [NSJSONSerialization JSONObjectWithData:json options:0 error:NULL];
-    NSArray *children = ESPNArrayValue(root, @"children");
-    if ([children count] == 0)
-        return ESPNBoxScorePage(@"Standings",
-                                @"<div class=bar>STANDINGS</div>"
-                                 "<div class=none>ESPN has no standings for this sport.</div>");
-
-    NSMutableString *body = [NSMutableString string];
-    // Five columns on a 320 pt page: the team name takes a third, and the last
-    // column keeps clear of the edge so GB is never cut off.
-    [body appendString:@"<style>th.n,td.n{width:32%}th:last-child,td:last-child{padding-right:8px}"
-                  "</style>"];
-    [body appendString:@"<div class=bar>STANDINGS</div>"];
-    BOOL wroteTable = NO;
-    for (NSDictionary *child in children) {
-        if (![child isKindOfClass:[NSDictionary class]]) continue;
-        NSArray *entries = ESPNArrayValue(ESPNDictValue(child, @"standings"), @"entries");
-        if ([entries count] == 0) continue;
-
-        wroteTable = YES;
-        NSString *conference = ESPNStringValue(child, @"name");
-        if ([conference length])
-            [body appendFormat:@"<div class=h>%@</div>", ESPNHTMLEscape(conference)];
-        [body appendString:@"<table><tr><th class=n>TEAM</th><th>W</th><th>L</th>"
-                          "<th>PCT</th><th>GB</th></tr>"];
-        for (NSDictionary *entry in entries) {
-            if (![entry isKindOfClass:[NSDictionary class]]) continue;
-            NSDictionary *team = ESPNDictValue(entry, @"team");
-            NSArray *stats = ESPNArrayValue(entry, @"stats");
-            NSString *abbr = ESPNStringValue(team, @"abbreviation");
-            if ([abbr length] == 0) abbr = ESPNStringValue(team, @"shortDisplayName");
-            if ([abbr length] == 0) continue;
-            NSString *wins = ESPNStatValue(stats, @"wins");
-            NSString *losses = ESPNStatValue(stats, @"losses");
-            NSString *pct = ESPNStatValue(stats, @"winPercent");
-            NSString *behind = ESPNStatValue(stats, @"gamesBehind");
-            if ([behind length] == 0) behind = @"-";
-            [body appendFormat:@"<tr><td class=n>%@</td><td>%@</td><td>%@</td>"
-                               "<td>%@</td><td>%@</td></tr>",
-                               ESPNHTMLEscape(abbr), ESPNHTMLEscape(wins ?: @"-"),
-                               ESPNHTMLEscape(losses ?: @"-"), ESPNHTMLEscape(pct ?: @"-"),
-                               ESPNHTMLEscape(behind)];
-        }
-        [body appendString:@"</table>"];
-    }
-    if (!wroteTable)
-        [body appendString:@"<div class=none>ESPN has no standings for this sport yet.</div>"];
-    return ESPNBoxScorePage(@"Standings", body);
 }
 
 #pragma mark - the game screen's button bar

@@ -1,0 +1,361 @@
+# Walkthrough: making the iPad's standings panel draw
+
+A step-by-step record of one job on this tweak, written to be followed by hand:
+what was wrong, what was run to find out why, every file that changed, and the
+two mistakes on the way. Every device command here was run on the iPad 2
+(192.168.100.130, port 22, root) with:
+
+```sh
+ssh -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa \
+    -o KexAlgorithms=+diffie-hellman-group1-sha1 root@192.168.100.130 '<command>'
+```
+
+The options are only there because the iPad's OpenSSH is from 2011: it offers
+`ssh-rsa` and `diffie-hellman-group1-sha1`, which a 2026 client refuses
+without them.
+
+---
+
+## 1. See what the device shows
+
+The iPad's STANDINGS panel was a wall of JSON. That alone says a lot: the app
+loads the standings URL in a `UIWebView`, and a web view draws whatever the
+response says it is. The site API answers JSON, so the panel drew text.
+
+To see the screen from the shell, this walkthrough used two throwaway tools that
+are not part of the package:
+
+- `scshot` — one call to `UIGetScreenImage()`, saved as a PNG
+  (`/usr/bin/scshot`, built from `/tmp/scshot`, a few lines of UIKit).
+- `espntouch` — touch injection for iOS 6, built from `tools/touch/main.m`
+  (`/usr/bin/espntouch tap x y`), for when a panel has to be opened by hand.
+
+```sh
+scshot() { ssh ... root@192.168.100.130 "scshot $1"; scp ... root@192.168.100.130:$1 $1; }
+```
+
+The screenshot that mattered was `capture/screens/scorecenter-ipad-nba-split-2026-12-06.png`:
+VIDEOS, HEADLINES and STANDINGS side by side, the last one full of
+`{"name":"","abbreviation":"","children":[...]}`, which is the standings
+payload verbatim.
+
+Two other things were visible in the same shot and are covered in section 7:
+the three panels were 252, 247 and 240 pt wide (739 of 768), and the board
+stopped 66 pt above the window's bottom.
+
+## 2. Read the app's view tree
+
+Guessing at frames wastes hours. The tree can be dumped from inside the tweak:
+add a temporary function to `tweak/PadTweak.xm` that walks the window and
+writes one line per view (class, frame, hidden, and a scroll view's offset and
+content size), then call it 18 s after launch:
+
+```objc
+static void PadDumpView(NSMutableString *out, UIView *view, int depth) {
+    if (depth > 24) return;
+    NSString *pad = [@"" stringByPaddingToLength:(NSUInteger)(depth * 2)
+                                      withString:@" " startingAtIndex:0];
+    [out appendFormat:@"%@%@ %@ hidden=%d\n", pad, NSStringFromClass([view class]),
+                      NSStringFromCGRect([view frame]), (int)[view isHidden]];
+    if ([view isKindOfClass:[UIScrollView class]])
+        [out appendFormat:@"%@  offset=%@ size=%@\n", pad,
+                          NSStringFromCGPoint([(UIScrollView *)view contentOffset]),
+                          NSStringFromCGSize([(UIScrollView *)view contentSize])];
+    for (UIView *child in [view subviews]) PadDumpView(out, child, depth + 1);
+}
+```
+
+Build, install, relaunch, pull the file:
+
+```sh
+stage=/tmp/espn-build; rm -rf "$stage"; mkdir -p "$stage"
+tar -cf - --exclude=.git --exclude=.theos --exclude=packages --exclude=obj . |
+  ( cd "$stage" && tar -xf - )
+cd "$stage/tweak" && make package FINALPACKAGE=1
+scp -O packages/dev.kerthmfy.respn_*_iphoneos-arm.deb root@192.168.100.130:/tmp/respn.deb
+ssh ... root@192.168.100.130 'dpkg -i /tmp/respn.deb;
+  killall -9 ScoreCenter; sleep 2;
+  /usr/bin/uglaunch com.espn.ScoreCenterXL; sleep 20'
+scp ... root@192.168.100.130:/var/mobile/Applications/<UDID>/Documents/espn-views.txt .
+```
+
+What the file said (landscape; portrait was the same shape with 768-wide frames):
+
+```
+ESPNSCScoreboardMicroViewContainer {0,0}      1024×704
+  ESPNSCScoreboardMicroView         {0,46}     1024×592   offset={987,0} size={2011,592}
+  ESPNSCPanel (scores)              {0,0}       987×592
+  ESPNSCPanel (videos)              {987,0}     341.333×592
+      UIWebView (standings)         {…}          341×592  content size 768×…
+  ESPNSCPanel (headlines)           {1328.33,0} 341.333×592
+  ESPNSCPanel (standings)           {1669.67,0} 341.333×592
+```
+
+Three facts came out of that dump, and each decided a piece of the fix:
+
+1. The standings web view is 341 pt wide (240 in portrait), but its scroll
+   view's content is **768 pt wide**. The page laid itself out at the screen's
+   width, so its right-hand columns (W, L, PCT, GB) sat outside the panel.
+2. The board sits at y 46 and is 592 tall in a 704-pt container, so 66 pt of the
+   container's own background shows as the dead ad slot's band.
+3. The three panels are already equal thirds in landscape (341.333 = 1024/3) but
+   were 252/247/240 in portrait, 29 pt short of 768.
+
+The temporary dump was removed once these were written down. Keep it in a branch
+or a scratch copy while working like this; it must not ship.
+
+## 3. Read the payload the app was handed
+
+The app asks `http://scores.espn.com/allsports/scorecenter/standings/build?sport=mlb`,
+and the router in `tweak/ESPNRouter.h` rewrites that to the site API:
+
+```sh
+curl -s "https://site.api.espn.com/apis/v2/sports/baseball/mlb/standings" \
+  -o /tmp/mlb-standings.json
+python3 - <<'EOF'
+import json
+d = json.load(open('/tmp/mlb-standings.json'))
+print([c.get('name') for c in d.get('children') or []])
+e = d['children'][0]['standings']['entries'][0]
+print(e['team']['abbreviation'], [(s['name'], s['displayValue']) for s in e['stats']][:8])
+EOF
+```
+
+Output:
+
+```
+['American League', 'National League']
+NYY [('OTLosses', '11'), ('OTWins', '4'), ('avgPointsAgainst', '3.7'), ...]
+```
+
+The shape is `children[]` (one per conference) → `standings.entries[]` → `team`
+plus `stats[]` of `{name, displayValue}` pairs. Nothing about a sport is fixed:
+the columns are found by name (`wins`, `losses`, `winPercent`, `gamesBehind`).
+
+Racing is the same shape with `athlete` where a team would be and only two
+stats, `rank` and `championshipPts` (measured: `racing/nascar-premier`, 40
+entries, Kyle Larson first):
+
+```sh
+curl -s "https://site.api.espn.com/apis/v2/sports/racing/nascar-premier/standings" \
+  | python3 -c "import json,sys; e=json.load(sys.stdin)['children'][0]['standings']['entries'][0]; \
+print(e['athlete']['displayName'], [(s['name'], s['displayValue']) for s in e['stats'][:2]])"
+```
+
+## 4. Reuse the page the iPhone already draws
+
+`tweak/Tweak.xm` already had a standings page for the iPhone: `ESPNStandingsHTML(NSData *)`,
+which turns the same payload into a dark table. Read it from the bottom up:
+
+- `ESPNBoxScorePage(title, body)` — the whole HTML document, one stylesheet:
+  `body` dark, `.bar` the red bar, `.h` the conference header, `table` with
+  `table-layout:fixed`, `th.n`/`td.n` for the left column, and `.none` for an
+  empty state.
+- `ESPNStandingsHTML` — per conference, a header, a five-column table
+  (`TEAM W L PCT GB`), and a row per entry from `team` + `stats`.
+- `ESPNStatValue`, `ESPNStringValue`, `ESPNArrayValue`, `ESPNDictValue`,
+  `ESPNHTMLEscape` — small helpers: find a stat by name, read a string or a
+  number, and escape text before it goes into HTML.
+
+The iPhone delivers that page after its web view has loaded the JSON: a hook on
+the app's content controller swaps the body for the page. On the iPad that hook
+never attaches, because the app's classes load in bundles after a dylib is
+injected. That is why the page is delivered from the URL protocol instead
+(section 6).
+
+## 5. One page, two dylibs: `tweak/ESPNPages.h`
+
+The page code was moved out of `Tweak.xm` into `tweak/ESPNPages.h` so both
+dylibs use the same builder instead of a copy each:
+
+- `ESPNPages.h` holds `ESPNBoxScorePageWidth`, `ESPNHTMLEscape`,
+  `ESPNStringValue`, `ESPNArrayValue`, `ESPNDictValue`, `ESPNStatValue`,
+  `ESPNStandingsHTMLWidth` and `ESPNStandingsHTML`.
+- `Tweak.xm` and `PadTweak.xm` both `#import "ESPNPages.h"`; `Tweak.xm` lost its
+  copies (about 150 lines) and nothing else changed for the iPhone.
+- The functions stay `static` in a header: each dylib gets its own copy in its
+  own translation unit, so there is no symbol to collide at link time.
+
+Two signatures gained a width because the iPad's panel is narrower than its screen:
+
+```objc
+static NSString *ESPNBoxScorePageWidth(NSString *title, NSString *body, double width);
+static NSString *ESPNBoxScorePage(NSString *title, NSString *body);      // width 0
+static NSString *ESPNStandingsHTMLWidth(NSData *json, double width);
+static NSString *ESPNStandingsHTML(NSData *json);                       // width 0
+```
+
+A width of 0 keeps the iPhone exactly as it was:
+
+```html
+<meta name="viewport" content="width=device-width,initial-scale=1">
+```
+
+A width above 0 gives a page that a 6.1.3 `UIWebView` lays out at that width
+and keeps at scale 1:
+
+```html
+<meta name="viewport" content="width=341,initial-scale=1">
+```
+
+The racing table is chosen from the payload rather than from the sport: if the
+first entry carries `athlete`, the page draws `POS DRIVER PTS`; otherwise it
+draws `TEAM W L PCT GB`.
+
+## 6. Serve the page from the URL protocol (iPad only)
+
+`tweak/PadTweak.xm`'s `RESPNPadProtocol` already hands every answer back
+untouched. One branch in `connectionDidFinishLoading` is all the page needed:
+
+```objc
+NSString *asked = [[[self request] URL] absoluteString];
+NSData *body = self.body;
+NSDictionary *headers = self.pendingHeaders ? self.pendingHeaders : [NSDictionary dictionary];
+// The standings tab is a web view of the app's, and the site API answers it
+// with JSON: it drew as raw text. The page is built from that JSON here, and
+// the Content-Type is what tells the web view to draw it.
+if ([asked rangeOfString:@"standings/build"].location != NSNotFound && [body length] != 0) {
+    body = [ESPNStandingsHTMLWidth(self.body, PadPanelWidth())
+            dataUsingEncoding:NSUTF8StringEncoding];
+    NSMutableDictionary *html = [NSMutableDictionary dictionaryWithDictionary:headers];
+    [html setObject:@"text/html; charset=utf-8" forKey:@"Content-Type"];
+    headers = html;
+}
+```
+
+The panel's width comes from the board itself, not a guess:
+
+```objc
+// 256 pt each in portrait, 341.33 in landscape: the micro view is the screen.
+static double PadPanelWidth(void) {
+    // walk the window for ESPNSCScoreboardMicroView
+    return CGRectGetWidth([micro bounds]) / 3.0;
+}
+```
+
+## 7. Fit the board to the window
+
+The other half of the job was the layout, and it is also a measurement:
+`PadFitBoard(container)` finds the board in the container, takes the band's
+height (`container` minus the board's bottom) when it is 20–90 pt, grows the
+board, its panels and their content by it, gives the three panels a third of the
+screen each, respaces them from the scores page's width, and puts the pager at
+that width when the panels are in view.
+
+Running it once from a request was not enough: the app lays its frames out again
+on every tab change and swipe, which undid the fit. The container's class loads
+after the dylib, so a Logos hook never attaches — but at the first request the
+class is there, and its `layoutSubviews` can be taken over at run time:
+
+```objc
+static void (*sPadBoardLayout)(id, SEL) = NULL;
+
+static void PadFitBoardLayout(id self, SEL _cmd) {
+    if (sPadBoardLayout) sPadBoardLayout(self, _cmd);
+    PadFitBoard((UIView *)self);
+}
+
+static void PadWatchBoard(UIView *container) {
+    Class cls = [container class];
+    SEL sel = @selector(layoutSubviews);
+    Method method = class_getInstanceMethod(cls, sel);
+    if (!method || sPadBoardLayout) return;
+    if (class_addMethod(cls, sel, (IMP)PadFitBoardLayout, method_getTypeEncoding(method))) {
+        Method inherited = class_getInstanceMethod(class_getSuperclass(cls), sel);
+        if (inherited) sPadBoardLayout = (void (*)(id, SEL))method_getImplementation(inherited);
+        return;
+    }
+    sPadBoardLayout = (void (*)(id, SEL))method_getImplementation(method);
+    method_setImplementation(method, (IMP)PadFitBoardLayout);
+}
+```
+
+`class_addMethod` first, because a class that does not implement
+`layoutSubviews` itself must not be given a copy of `UIView`'s.
+
+## 8. The two mistakes, and what each taught
+
+**The first page crashed the app.** `EXC_BAD_ACCESS` on the main thread, in
+WebKit, with the app's own frame above it:
+
+```
+0 libobjc.A.dylib
+1 ScoreCenter    +248414
+2 CoreFoundation
+...
+5 WebKit
+```
+
+`NSURLConnection` hands back the body already decompressed, but the protocol
+copied the upstream's headers as they were, `Content-Encoding: gzip` included.
+The JSON endpoints never noticed — the app parsed the bytes and ignored the
+headers. The web view believed the header, tried to gunzip plain HTML, and the
+app died. The iPhone's protocol already knew this and strips the headers:
+
+```objc
+[headers removeObjectForKey:@"Content-Encoding"];
+[headers removeObjectForKey:@"Content-Length"];
+[headers removeObjectForKey:@"Transfer-Encoding"];
+```
+
+**The page was 768 wide in a 341-pt panel.** The first page laid itself out at
+`device-width`, which a 6.1.3 `UIWebView` takes from the screen, not from the
+view's frame. `TEAM` (32% of 768 = 246) filled the panel and `W L PCT GB`
+sat past its edge, so the table looked empty. The width parameter in section 5
+fixed it: the page is laid out at the panel's own third of the screen.
+
+## 9. Build, install, check
+
+```sh
+# Theos does not accept the spaces in this folder: stage the tree first.
+stage=/tmp/espn-build; rm -rf "$stage"; mkdir -p "$stage"
+tar -cf - --exclude=.git --exclude=.theos --exclude=packages --exclude=obj . |
+  ( cd "$stage" && tar -xf - )
+cd "$stage/tweak" && make package FINALPACKAGE=1
+
+scp -O packages/dev.kerthmfy.respn_1.4.0_iphoneos-arm.deb root@192.168.100.130:/tmp/respn.deb
+ssh ... root@192.168.100.130 'dpkg -i /tmp/respn.deb;
+  killall -9 ScoreCenter; sleep 2;
+  /usr/bin/uglaunch com.espn.ScoreCenterXL'
+```
+
+`killall` takes the process's own name: on the iPad the binary is
+`ScoreCenter`, not `ScoreCenterXL`. To tell whether the app died, read the
+latest crash log:
+
+```sh
+ssh ... root@192.168.100.130 'ls -lt /var/mobile/Library/Logs/CrashReporter | head -3'
+```
+
+The protocol logs every request next to the app, so the answer is also in the log:
+
+```sh
+ssh ... root@192.168.100.130 'grep standings /var/mobile/Applications/<UDID>/Documents/espn-probe.jsonl | tail -2'
+```
+
+Before the page, `standings/build?sport=mlb` logged the payload's size
+(`"b":165175`); after it, the page's (`"b":4130`) — the served body is the
+page. The dashboard and the two other panels still log the upstream's sizes.
+
+To reach the panels from the shell without touching the screen, a temporary
+block opens a sport (the same `tableView:didSelectRowAtIndexPath:` a row tap
+makes) and pans the pager to the scores page's width. That block was removed
+after the checks; it is not part of the package.
+
+## 10. Tests and docs
+
+The router test builds and runs on the Mac:
+
+```sh
+clang -fobjc-arc -framework Foundation tweak/tests/router_test.m -o /tmp/rt && /tmp/rt
+# all good (0 failures)
+```
+
+It covers the host swap, the routes, the racing path (`auto` → `racing/nascar-premier`,
+`f1` → `racing/f1`), the game page, the video and story page and the image
+hosts: 69 assertions.
+
+Then the docs: `docs/PROTOCOL.md` gained the measured iPad layout and the page,
+`README.md` says the standings draw on both apps, `tweak/control` takes the new
+version and says the same. Commit under the owner's name (see `AGENTS.md`), and
+push with the app's git tools.

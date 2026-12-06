@@ -13,11 +13,14 @@
 
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
+#import <objc/runtime.h>
 #import "ESPNRouter.h"
+#import "ESPNPages.h"    // the standings page this web view draws
 
 static NSString *const kPadHandledKey = @"RESPNPadHandled";
 
 static void PadFitBoardSoon(void);
+static double PadPanelWidth(void);
 
 // Every request is logged next to the app, one JSON object a line.
 static void PadLog(NSString *method, NSString *asked, NSString *dialed,
@@ -38,6 +41,25 @@ static void PadLog(NSString *method, NSString *asked, NSString *dialed,
     fwrite([line bytes], 1, [line length], file);
     fputc('\n', file);
     fclose(file);
+}
+
+// The board's panels are a third of the screen wide (measured on 2026-12-06:
+// 256 pt each in portrait, 341.33 in landscape). A page laid out at the
+// screen's width (768) is clipped inside a panel -- that is why the standings
+// table lost its W, L, PCT and GB columns -- so the page is laid out at the
+// panel's width instead.
+static double PadPanelWidth(void) {
+    UIWindow *window = [[UIApplication sharedApplication] keyWindow];
+    if (!window) return 240;
+    NSMutableArray *stack = [NSMutableArray arrayWithObject:window];
+    while ([stack count]) {
+        UIView *view = [stack lastObject];
+        [stack removeLastObject];
+        if ([NSStringFromClass([view class]) isEqualToString:@"ESPNSCScoreboardMicroView"])
+            return CGRectGetWidth([view bounds]) / 3.0;
+        [stack addObjectsFromArray:[view subviews]];
+    }
+    return 240;
 }
 
 @interface RESPNPadProtocol : NSURLProtocol <NSURLConnectionDelegate, NSURLConnectionDataDelegate>
@@ -123,7 +145,17 @@ static void PadLog(NSString *method, NSString *asked, NSString *dialed,
     if (connection != self.connection) return;
     if ([response isKindOfClass:[NSHTTPURLResponse class]]) {
         self.pendingStatus = [(NSHTTPURLResponse *)response statusCode];
-        self.pendingHeaders = [(NSHTTPURLResponse *)response allHeaderFields];
+        // Headers the app must not inherit: Content-Encoding and Content-Length
+        // describe the bytes on the wire, and NSURLConnection has already
+        // decompressed them for us. The JSON endpoints never noticed; the
+        // standings web view did, and crashed on a page that said gzip.
+        NSMutableDictionary *headers =
+            [NSMutableDictionary dictionaryWithDictionary:
+                [(NSHTTPURLResponse *)response allHeaderFields]];
+        [headers removeObjectForKey:@"Content-Encoding"];
+        [headers removeObjectForKey:@"Content-Length"];
+        [headers removeObjectForKey:@"Transfer-Encoding"];
+        self.pendingHeaders = headers;
     }
     [self.body setLength:0];
 }
@@ -161,20 +193,33 @@ static void PadLog(NSString *method, NSString *asked, NSString *dialed,
     // A 4xx or 5xx, or an empty body, is a miss: try the next candidate.
     if ((status >= 400 || [self.body length] == 0) && [self advanceCandidate]) return;
 
+    NSString *asked = [[[self request] URL] absoluteString];
+    NSData *body = self.body;
+    NSDictionary *headers = self.pendingHeaders ? self.pendingHeaders : [NSDictionary dictionary];
+    // The standings tab is a web view of the app's, and the site API answers it
+    // with JSON: it drew as raw text. The page is built from that JSON here,
+    // and the Content-Type is what tells the web view to draw it.
+    if ([asked rangeOfString:@"standings/build"].location != NSNotFound &&
+        [body length] != 0) {
+        body = [ESPNStandingsHTMLWidth(self.body, PadPanelWidth())
+                dataUsingEncoding:NSUTF8StringEncoding];
+        NSMutableDictionary *html = [NSMutableDictionary dictionaryWithDictionary:headers];
+        [html setObject:@"text/html; charset=utf-8" forKey:@"Content-Type"];
+        headers = html;
+    }
+
     NSHTTPURLResponse *clean =
         [[NSHTTPURLResponse alloc] initWithURL:[[self request] URL]
                                     statusCode:status
                                    HTTPVersion:@"HTTP/1.1"
-                                  headerFields:(self.pendingHeaders ? self.pendingHeaders
-                                                                     : [NSDictionary dictionary])];
+                                  headerFields:headers];
     [self.client URLProtocol:self didReceiveResponse:clean
           cacheStoragePolicy:NSURLCacheStorageAllowed];
-    if ([self.body length]) [self.client URLProtocol:self didLoadData:self.body];
+    if ([body length]) [self.client URLProtocol:self didLoadData:body];
     [self.client URLProtocolDidFinishLoading:self];
 
-    NSString *asked = [[[self request] URL] absoluteString];
     PadLog([[self request] HTTPMethod], asked, ([self.dialTarget absoluteString] ?: nil),
-           status, (long long)[self.body length],
+           status, (long long)[body length],
            ([NSDate timeIntervalSinceReferenceDate] - self.startedAt) * 1000.0);
     self.connection = nil;
     // A board request is the cue that the board is up or has just redrawn.
@@ -291,23 +336,52 @@ static void PadFitBoard(UIView *container) {
     }
 }
 
-static void PadFitBoardSoon(void) {
-    for (int i = 0; i < 3; i++) {
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((0.2 + i * 0.8) * NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), ^{
-            UIWindow *window = [[UIApplication sharedApplication] keyWindow];
-            if (!window) return;
-            NSMutableArray *stack = [NSMutableArray arrayWithObject:window];
-            while ([stack count]) {
-                UIView *view = [stack lastObject];
-                [stack removeLastObject];
-                if ([NSStringFromClass([view class]) isEqualToString:
-                        @"ESPNSCScoreboardMicroViewContainer"])
-                    PadFitBoard(view);
-                [stack addObjectsFromArray:[view subviews]];
-            }
-        });
+static void (*sPadBoardLayout)(id, SEL) = NULL;
+
+// The container's own layout, with the fit after it. The app lays its frames out
+// again on every tab change and swipe, so this is where the fit belongs: one made
+// from a request alone is undone by the next layout.
+static void PadFitBoardLayout(id self, SEL _cmd) {
+    if (sPadBoardLayout) sPadBoardLayout(self, _cmd);
+    PadFitBoard((UIView *)self);
+}
+
+// The container's class lives in a bundle loaded after this dylib, so a Logos
+// hook on it never attaches. At the first request its class is there, and its
+// layout is taken over here instead.
+static void PadWatchBoard(UIView *container) {
+    Class cls = [container class];
+    SEL sel = @selector(layoutSubviews);
+    Method method = class_getInstanceMethod(cls, sel);
+    if (!method || sPadBoardLayout) return;
+    if (class_addMethod(cls, sel, (IMP)PadFitBoardLayout, method_getTypeEncoding(method))) {
+        Method inherited = class_getInstanceMethod(class_getSuperclass(cls), sel);
+        if (inherited) sPadBoardLayout = (void (*)(id, SEL))method_getImplementation(inherited);
+        return;
     }
+    sPadBoardLayout = (void (*)(id, SEL))method_getImplementation(method);
+    method_setImplementation(method, (IMP)PadFitBoardLayout);
+}
+
+// Run after each request a board makes: find the container, take its layout over
+// the first time, and fit once in case it has already laid out.
+static void PadFitBoardSoon(void) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        UIWindow *window = [[UIApplication sharedApplication] keyWindow];
+        if (!window) return;
+        NSMutableArray *stack = [NSMutableArray arrayWithObject:window];
+        while ([stack count]) {
+            UIView *view = [stack lastObject];
+            [stack removeLastObject];
+            if ([NSStringFromClass([view class]) isEqualToString:
+                    @"ESPNSCScoreboardMicroViewContainer"]) {
+                PadWatchBoard(view);
+                PadFitBoard(view);
+            }
+            [stack addObjectsFromArray:[view subviews]];
+        }
+    });
 }
 
 %ctor {

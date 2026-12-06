@@ -14,7 +14,8 @@ Not affiliated with ESPN.
 - Videos: ESPN's live clips, and a tapped clip plays on the device
 - A game's STATS, RECAP and PREVIEW, rebuilt from ESPN's own game JSON
 - An article, rebuilt from ESPN's own story HTML
-- Standings, drawn from ESPN's own standings data
+- Standings, drawn from ESPN's own standings data, on both apps: the
+  iPad's panel is a page of this tweak's, not the payload's text
 
 
 ## Requirements
@@ -49,4 +50,5 @@ clang -fobjc-arc -framework Foundation tests/router_test.m -o /tmp/rt && /tmp/rt
 `-marm` is mandatory (see the Makefile): a Thumb-2 build puts even pointers in
 `__mod_init_func`, iOS 6 dyld calls them as ARM, and the app dies with SIGILL
 before `main()`. How the app talks to its old servers, and how each route is
-answered now, is in [docs/PROTOCOL.md](docs/PROTOCOL.md).
+answered now, is in [docs/PROTOCOL.md](docs/PROTOCOL.md); how one of these jobs
+was done, command by command, is in [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md).
