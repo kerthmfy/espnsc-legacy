@@ -241,15 +241,24 @@ x 66 out). The iPad's window is 768×1024 while the app's content is a rotated
 not to the board. Painting the window black changed nothing, so a view of the app's
 sits on top of it.
 
-It is **not** removed, and nothing in this tweak can reach it: the iPad app's
-classes load in bundles after this tweak is injected, so every hook on them fails
-silently. A Logos hook on `ESPNSCScoreboardMicroViewContainer` never attached, a
-run-time hook taken with `method_setImplementation` on the first request never
-ran, and a hook on the app's own root controller (`ETRSlidingMenuViewController`,
-present in `windows`) never ran either — no `band` line ever appears in the iPad's
-log. Hiding its sign-in surfaces, which are dead weight because no myESPN account
-can exist, fails for the same reason. Removing either needs a hook on a UIKit class
-that is loaded before the app's own classes; that is the next thing to try.
+It is **not** removed yet, and the reason is structural: the iPad app's classes
+load in bundles after a dylib is injected, so no hook on them attaches. A Logos
+hook on `ESPNSCScoreboardMicroViewContainer` never attached, a run-time hook
+taken with `method_setImplementation` on the first request never ran, and a hook
+on the app's own root controller never ran either.
+
+Since 1.0.0 the iPad has its own dylib, **RE-SPNPad**, filtered on
+`com.espn.ScoreCenterXL` alone, and the iPhone's **RE-SPN** is filtered on
+`com.espn.ScoreCenter` alone: one package, two dylibs, nothing answering for the
+other app. RE-SPNPad runs the same host swap for the older routes (a new
+`dashboard?sport=nba` request answered 200, 25 100 B after the split), and from
+its first request it hides the app's dead sign-in surfaces — no myESPN account
+can exist, so the **Sign In** panel and the nav bar's **SIGN IN** button are dead
+weight. Both are gone from the iPad's screen on 2026-12-06
+(`capture/screens/scorecenter-ipad-nba-split-2026-12-06.png`).
+
+The 66×66 square is still there: it is not one of the app's named classes, so
+the name walk does not find it, and it needs its own identification.
 
 ## Fallback: the keyed v1 API still answers
 

@@ -4,7 +4,10 @@ ARCHS = armv7
 THEOS ?= $(HOME)/theos
 include $(THEOS)/makefiles/common.mk
 
-TWEAK_NAME = RESPN
+# Two dylibs, one package: the iPhone app (ScoreCenter) and the iPad app
+# (ScoreCenterXL) are separate builds with their own routes, so each gets its own
+# code instead of one dylib answering for both.
+TWEAK_NAME = RESPN RESPNPad
 RESPN_FILES = Tweak.xm
 RESPN_FRAMEWORKS = Foundation UIKit CoreGraphics
 # -marm is REQUIRED, not an optimisation choice.
@@ -16,6 +19,9 @@ RESPN_FRAMEWORKS = Foundation UIKit CoreGraphics
 # like "the tweak never loaded" / "Substrate is broken".
 # Never drop this flag.
 RESPN_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -marm
+RESPNPad_FILES = PadTweak.xm
+RESPNPad_FRAMEWORKS = Foundation UIKit CoreGraphics
+RESPNPad_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -Wno-unused-function -marm
 
 include $(THEOS_MAKE_PATH)/tweak.mk
 
@@ -25,5 +31,7 @@ include $(THEOS_MAKE_PATH)/aggregate.mk
 
 # Theos can leave the dylib unsigned; iOS 6 traps an unsigned injected dylib.
 after-all::
-	ldid -S $(THEOS_OBJ_DIR)/RESPN.dylib
-	otool -l $(THEOS_OBJ_DIR)/RESPN.dylib | grep -q LC_CODE_SIGNATURE
+	for d in RESPN RESPNPad; do \
+		ldid -S $(THEOS_OBJ_DIR)/$$d.dylib && \
+		otool -l $(THEOS_OBJ_DIR)/$$d.dylib | grep -q LC_CODE_SIGNATURE || exit 1; \
+	done

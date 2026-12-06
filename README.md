@@ -19,10 +19,13 @@ Not affiliated with ESPN.
 ## Requirements
 
 - A jailbroken device on iOS 6 with Mobile Substrate
-- The ESPN ScoreCenter app 3.2 (386). get it with [Veteris](https://repo.victorlobe.me)
+- The ESPN ScoreCenter app 3.2 (386) on iPhone, or ScoreCenterXL 3.1.3 on iPad.
+  get either with [Veteris](https://repo.victorlobe.me)
 - PreferenceLoader, which lists the Settings page; Cydia installs it with the package
 
-Tested on an iPhone 4S and an iPad 2, both on iOS 6.1.3.
+Tested on an iPhone 4S and an iPad 2, both on iOS 6.1.3. The package carries two
+dylibs: **RE-SPN** for the iPhone app and **RE-SPNPad** for the iPad app, each
+loaded only into its own.
 
 
 ## Install
