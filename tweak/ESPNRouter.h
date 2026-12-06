@@ -449,6 +449,11 @@ static NSString *ESPNSportPathForLeague(NSString *league) {
                @"soccer/eng.1",                       @"eng.1",
                @"soccer/esp.1",                       @"esp.1",
                @"soccer/esp.1",                       @"laliga",
+               // Racing: the site API has only `racing/f1`; `racing/auto`
+               // answers 200 with 56 B (empty), and the iPad asks `sport=auto`.
+               @"racing/f1",                          @"auto",
+               @"racing/f1",                          @"f1",
+               @"racing/f1",                          @"racing",
                nil];
     }
     return [map objectForKey:league];

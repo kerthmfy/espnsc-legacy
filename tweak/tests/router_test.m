@@ -259,6 +259,16 @@ int main(void) {
         expect(@"the dead poster host is known", ESPNIsDeadImageHost([NSURL URLWithString:
             @"https://media.video-cdn.espn.com/images/2014/0904/a.jpg"]) ? @"yes" : @"no", @"yes");
 
+        // Racing: the iPad asks standings and headlines with `sport=auto`, which
+        // has no site API path of its own; `racing/f1` does (269 705 B standings).
+        expect(@"racing standings goes to the site API",
+            [ESPNStandingsAPIURL(@"auto", NO) absoluteString],
+            @"http://site.api.espn.com/apis/v2/sports/racing/f1/standings");
+        expect(@"racing headlines goes to the site API",
+            [ESPNHeadlinesNewsURL(@"auto") absoluteString],
+            @"http://site.api.espn.com/apis/site/v2/sports/racing/f1/news"
+             "?region=us&lang=en&contentorigin=espn&limit=12");
+
         // Standings: the fourth tab's own page only says Sign In, so the site
         // API's standings are used, with the second host behind the first.
         NSURL *standings = [NSURL URLWithString:

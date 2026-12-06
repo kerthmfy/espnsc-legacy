@@ -264,6 +264,8 @@ Since 1.1.0 RE-SPNPad also selects the first sport in the drawer 2.5 s after the
 app's first request, with the same `selectRowAtIndexPath` a row tap makes (section
 2 is the sports list). Signed out, the app's Home is the myESPN panel, which has
 nothing to draw, so without this the app opened blank: the scores are one row down.
+1.2.0 drops the pick and its launch timer again; a sport tapped in the drawer
+draws its board as before.
 Measured on the iPad on 2026-12-06, one run of 75 requests: the boards for
 `dashboard?sport=mlb` and `dashboard?sport=auto&groupId=2` both answered 200, a
 game's `details?sport=auto&id=202602044256` answered 200 (4 702 B),
@@ -277,6 +279,15 @@ slot answers `-1004`, and the `media.video-cdn.espn.com` posters answer `-1001`
 after about 6.5 s, which is the short leash working. A few
 `teamlogos/auto/2/500/45.png`, `60.png` and `97.png` answer `404`: those racing
 series have no logo, and a tile draws without one.
+
+The auto board has no site path of its own. The iPad asks its headlines and
+standings with `sport=auto`, and `racing/auto` answers `200` with 56 B —
+`{"name":"","abbreviation":"","children":[],"seasons":{}}`, nothing to draw.
+`racing/f1` is the one racing path the site API has, and it answers `200` for both
+(`269 705` B of standings, `47 256` B of news), so since 1.3.0 `auto`, `f1` and
+`racing` are all mapped to `racing/f1`. The auto board's Standings and Headlines
+tabs are what this serves; its scores come from `dashboard`, which answers for
+`auto` as it does for any sport.
 
 ## Fallback: the keyed v1 API still answers
 
