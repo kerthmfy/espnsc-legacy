@@ -33,6 +33,80 @@ static void PadLog(NSString *method, NSString *asked, NSString *dialed,
     fclose(file);
 }
 
+// The iPad app's own classes load in bundles after this dylib is injected, so
+// no hook on them attaches. The walk runs from the first request instead, which
+// is proof enough that the app is up, and finds the dead surfaces by name.
+static void ESPNHidePadDeadSurfaces(void) {
+    UIWindow *window = [[UIApplication sharedApplication] keyWindow];
+    if (!window) return;
+    NSMutableArray *stack = [NSMutableArray arrayWithObject:window];
+    while ([stack count]) {
+        UIView *view = [stack lastObject];
+        [stack removeLastObject];
+        NSString *name = NSStringFromClass([view class]);
+        // No myESPN account can exist, so its sign-in panel and bar are dead.
+        if ([name rangeOfString:@"AuthenticatedPanel"].location != NSNotFound ||
+            [name rangeOfString:@"NavigationBarLoginView"].location != NSNotFound) {
+            [view setHidden:YES];
+        }
+        [stack addObjectsFromArray:[view subviews]];
+    }
+}
+
+// Signed out, the iPad's Home is the myESPN panel, which has nothing to draw.
+// Its drawer is lazy, so it is opened first, then the first sport is selected by
+// calling the same delegate method a finger's row tap does, and the drawer shuts
+// again. Measured on the device: while the drawer is shut, the app has no table
+// at all, so there is nothing to select until it is opened.
+@interface ETRSlidingMenuViewController : UIViewController
+- (void)toggleMenu;
+@property (nonatomic, assign, readonly, getter=isMenuShowing) BOOL menuShowing;
+@end
+
+static void ESPNPickPadSportInDrawer(void) {
+    UIWindow *window = [[UIApplication sharedApplication] keyWindow];
+    if (!window) return;
+    NSMutableArray *stack = [NSMutableArray arrayWithObject:window];
+    while ([stack count]) {
+        UIView *view = [stack lastObject];
+        [stack removeLastObject];
+        if ([view isKindOfClass:[UITableView class]]) {
+            UITableView *table = (UITableView *)view;
+            id delegate = [table delegate];
+            if ([NSStringFromClass([delegate class]) rangeOfString:@"MenuTableViewController"].location == NSNotFound)
+                goto next;
+            if (![delegate respondsToSelector:@selector(tableView:didSelectRowAtIndexPath:)]) goto next;
+            if ([table numberOfSections] <= 2 || [table numberOfRowsInSection:2] == 0) goto next;
+            // Section 2 is the sports list; row 0 is the one in season first.
+            [delegate tableView:table
+                didSelectRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:2]];
+            PadLog(@"picked", @"first sport", nil, 0, 0, 0);
+            return;
+        }
+    next:
+        [stack addObjectsFromArray:[view subviews]];
+    }
+}
+
+static void ESPNAutoPickPadSport(void) {
+    id root = [[[UIApplication sharedApplication] keyWindow] rootViewController];
+    // The class lives in the app, so it is looked up at run time: linking it
+    // here would fail, since the tweak cannot link against the app.
+    if (![root isKindOfClass:NSClassFromString(@"ETRSlidingMenuViewController")]) return;
+    [(ETRSlidingMenuViewController *)root toggleMenu];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.9 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        ESPNPickPadSportInDrawer();
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.9 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            id root = [[[UIApplication sharedApplication] keyWindow] rootViewController];
+            if ([root isKindOfClass:NSClassFromString(@"ETRSlidingMenuViewController")] &&
+                [(ETRSlidingMenuViewController *)root isMenuShowing])
+                [(ETRSlidingMenuViewController *)root toggleMenu];
+        });
+    });
+}
+
 @interface RESPNPadProtocol : NSURLProtocol <NSURLConnectionDelegate, NSURLConnectionDataDelegate>
 @property (nonatomic, strong) NSURLConnection *connection;
 @property (nonatomic, strong) NSArray *candidates;
@@ -59,54 +133,6 @@ static void PadLog(NSString *method, NSString *asked, NSString *dialed,
 
 + (NSURLRequest *)canonicalRequestForRequest:(NSURLRequest *)request {
     return request;
-}
-
-// The iPad app's own classes load in bundles after this dylib is injected, so
-// no hook on them attaches. The walk runs from the first request instead, which
-// is proof enough that the app is up, and finds the dead surfaces by name.
-static void ESPNHidePadDeadSurfaces(void) {
-    UIWindow *window = [[UIApplication sharedApplication] keyWindow];
-    if (!window) return;
-    NSMutableArray *stack = [NSMutableArray arrayWithObject:window];
-    while ([stack count]) {
-        UIView *view = [stack lastObject];
-        [stack removeLastObject];
-        NSString *name = NSStringFromClass([view class]);
-        // No myESPN account can exist, so its sign-in panel and bar are dead.
-        if ([name rangeOfString:@"AuthenticatedPanel"].location != NSNotFound ||
-            [name rangeOfString:@"NavigationBarLoginView"].location != NSNotFound) {
-            [view setHidden:YES];
-        }
-        [stack addObjectsFromArray:[view subviews]];
-    }
-}
-
-// Signed out, the iPad's Home is the myESPN panel: it has nothing to draw, so
-// the app opens blank. The scores are one row down in its drawer, and selecting
-// that row is exactly what a finger does, so the first sport is selected once
-// after launch and the app settles on a board instead.
-static void ESPNAutoPickPadSport(void) {
-    UIWindow *window = [[UIApplication sharedApplication] keyWindow];
-    if (!window) return;
-    NSMutableArray *stack = [NSMutableArray arrayWithObject:[window rootViewController]];
-    while ([stack count]) {
-        id controller = [stack lastObject];
-        [stack removeLastObject];
-        if (![controller isKindOfClass:[UIViewController class]]) continue;
-        if ([NSStringFromClass([controller class]) rangeOfString:@"MenuTableViewController"].location != NSNotFound &&
-            [controller isKindOfClass:[UITableViewController class]]) {
-            UITableView *table = [(UITableViewController *)controller tableView];
-            // Section 2 is the sports list; row 0 is the one in season first.
-            if ([table numberOfSections] > 2 && [table numberOfRowsInSection:2] > 0) {
-                [table selectRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:2]
-                                   animated:NO
-                             scrollPosition:UITableViewScrollPositionNone];
-                PadLog(@"picked", @"first sport", nil, 0, 0, 0);
-                return;
-            }
-        }
-        [stack addObjectsFromArray:[controller childViewControllers]];
-    }
 }
 
 - (void)startLoading {
@@ -260,6 +286,12 @@ static void ESPNAutoPickPadSport(void) {
     @autoreleasepool {
         [NSURLProtocol registerClass:[RESPNPadProtocol class]];
     }
+    // The app asks for nothing at all when it opens on its myESPN panel, so the
+    // pick cannot hang off a request: it runs on a timer after launch instead.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        ESPNAutoPickPadSport();
+    });
     // The first line of the run: it says whether this dylib is loaded at all.
     PadLog(@"loaded", @"RE-SPNPad", nil, 0, 0, 0);
 }

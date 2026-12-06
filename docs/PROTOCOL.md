@@ -264,11 +264,19 @@ Since 1.1.0 RE-SPNPad also selects the first sport in the drawer 2.5 s after the
 app's first request, with the same `selectRowAtIndexPath` a row tap makes (section
 2 is the sports list). Signed out, the app's Home is the myESPN panel, which has
 nothing to draw, so without this the app opened blank: the scores are one row down.
-Measured on the iPad on 2026-12-06: the first board, `dashboard?sport=nba`,
-answered 200 with 25 050 B and two cards drew. The log shows no `picked` line for
-that run, so the app may have restored the last sport it had open rather than
-taken the selection; the next run should clear the app's saved sport first to tell
-the two apart.
+Measured on the iPad on 2026-12-06, one run of 75 requests: the boards for
+`dashboard?sport=mlb` and `dashboard?sport=auto&groupId=2` both answered 200, a
+game's `details?sport=auto&id=202602044256` answered 200 (4 702 B),
+`standings/build` answered 200, `headlines/modules/chf` answered 200 and the team
+logos answered 200. So the app draws.
+
+That run logged no `picked` line either, so the selection the tweak makes cannot
+be shown to be the cause: the app may restore the sport it last had open. Two
+things it did show, both dead weight on the iPad: the `sz=768x66` DoubleClick ad
+slot answers `-1004`, and the `media.video-cdn.espn.com` posters answer `-1001`
+after about 6.5 s, which is the short leash working. A few
+`teamlogos/auto/2/500/45.png`, `60.png` and `97.png` answer `404`: those racing
+series have no logo, and a tile draws without one.
 
 ## Fallback: the keyed v1 API still answers
 
