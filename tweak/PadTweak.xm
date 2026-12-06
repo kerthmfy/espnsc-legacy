@@ -77,6 +77,7 @@ static double PadPanelWidth(void) {
 @property (nonatomic, assign) BOOL imageRetried;
 @property (nonatomic, assign) BOOL retrying;
 @property (nonatomic, assign) BOOL cancelled;
+@property (nonatomic, assign) NSInteger pageMode;   // 0 none, 1 story, 2 clip
 @property (nonatomic, assign) double startedAt;
 @property (nonatomic, strong) NSURL *dialTarget;
 @property (nonatomic, assign) NSInteger pendingStatus;
@@ -101,10 +102,27 @@ static double PadPanelWidth(void) {
 
 - (void)startLoading {
     NSURLRequest *request = [self request];
+    NSURL *url = [request URL];
     self.startedAt = [NSDate timeIntervalSinceReferenceDate];
-    self.candidates = ESPNCandidatesForURLPreferring([request URL], nil);
+    // A tapped story or clip opens an m.espn.com page that no longer exists.
+    // Its content is rebuilt from the site API's JSON, as on the iPhone.
+    NSURL *page = nil;
+    if (ESPNIsStoryPageURL(url)) {
+        self.pageMode = 1;
+        page = ESPNStoryAPIURL(url);
+    } else if (ESPNIsVideoPageURL(url)) {
+        self.pageMode = 2;
+        page = ESPNVideoClipAPIURL(url);
+    }
+    if (page) {
+        self.candidates = [NSArray arrayWithObject:page];
+        self.candidateIndex = 0;
+        [self dial:page];
+        return;
+    }
+    self.candidates = ESPNCandidatesForURLPreferring(url, nil);
     if ([self.candidates count] == 0) {
-        [self dial:[request URL]];
+        [self dial:url];
         return;
     }
     self.candidateIndex = 0;
@@ -212,6 +230,18 @@ static double PadPanelWidth(void) {
     NSString *asked = [[[self request] URL] absoluteString];
     NSData *body = self.body;
     NSDictionary *headers = self.pendingHeaders ? self.pendingHeaders : [NSDictionary dictionary];
+    // A tapped story or clip is a web view of the app's too, and the site API
+    // answers its id with the story's HTML or the clip's playlist. The page is
+    // built from that here, so a tap reads on the device instead of routing to
+    // a website that no longer answers.
+    if (self.pageMode != 0 && [body length] != 0) {
+        NSString *html = (self.pageMode == 2) ? ESPNVideoHTML(self.body)
+                                              : ESPNStoryHTML(self.body);
+        body = [html dataUsingEncoding:NSUTF8StringEncoding];
+        NSMutableDictionary *pageHeaders = [NSMutableDictionary dictionaryWithDictionary:headers];
+        [pageHeaders setObject:@"text/html; charset=utf-8" forKey:@"Content-Type"];
+        headers = pageHeaders;
+    }
     // The standings tab is a web view of the app's, and the site API answers it
     // with JSON: it drew as raw text. The page is built from that JSON here,
     // and the Content-Type is what tells the web view to draw it.

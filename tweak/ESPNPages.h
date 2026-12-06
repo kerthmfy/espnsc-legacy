@@ -45,11 +45,16 @@ static NSString *ESPNBoxScorePageWidth(NSString *title, NSString *body, double w
          "border-bottom:1px solid #1c1c1c;overflow:hidden}"
          "tr:nth-child(even) td{background:#161616}"
          ".none{padding:14px 8px;color:#aaa}"
-         ".story{padding:0 8px 12px;font-size:12px;line-height:1.45;color:#ddd}"
+         ".story{max-width:640px;margin:0 auto;padding:0 8px 12px;font-size:12px;"
+         "line-height:1.45;color:#ddd}"
          ".story h2{font-size:15px;line-height:1.3;color:#fff;margin:4px 0 6px}"
          ".story p{margin:0 0 9px}"
          ".story .by{color:#8d8d8d;font-size:10px;margin-bottom:10px}"
          ".story a{color:#79b8ff;text-decoration:none}"
+         // The iPad's story page is a full-screen web view, where 12 px across
+         // 768 pt is unreadable: a wide page gets the reader's type and measure.
+         "@media (min-width:480px){.story{font-size:16px;line-height:1.55}"
+         ".story h2{font-size:24px}.story .by{font-size:12px}}"
          "</style></head><body>%@</body></html>", viewport, title, body];
 }
 
@@ -231,6 +236,87 @@ static NSData *ESPNDashboardWithHeadlines(NSData *dashboard, NSData *news, NSStr
     }
     if (!swapped) return dashboard;
     return [NSJSONSerialization dataWithJSONObject:root options:0 error:NULL];
+}
+
+// The story's own links lead to espn.com, which the app's web view cannot use:
+// a tap on one leaves the reader for a site that goes nowhere. The text is kept
+// and the links are dropped, so the page is a reader.
+static NSString *ESPNWithoutLinks(NSString *html) {
+    if ([html length] == 0) return html;
+    NSMutableString *out = [NSMutableString stringWithString:html];
+    NSArray *patterns = [NSArray arrayWithObjects:@"<a\\b[^>]*>", @"</a>", nil];
+    for (NSString *pattern in patterns) {
+        NSRegularExpression *regex =
+            [NSRegularExpression regularExpressionWithPattern:pattern
+                                                     options:NSRegularExpressionCaseInsensitive
+                                                       error:NULL];
+        [regex replaceMatchesInString:out options:0
+                               range:NSMakeRange(0, [out length]) withTemplate:@""];
+    }
+    return out;
+}
+
+// A story from the site API's news endpoint: the same `story` HTML as the recap,
+// only the article is at the top level instead of under `article`. The iPhone's
+// story page and the iPad's tapped story both draw it.
+static NSString *ESPNStoryHTML(NSData *json) {
+    id root = nil;
+    if ([json length]) root = [NSJSONSerialization JSONObjectWithData:json options:0 error:NULL];
+    NSArray *items = ESPNArrayValue(root, @"headlines");
+    NSDictionary *article = [items count] ? [items objectAtIndex:0] : nil;
+    NSString *headline = ESPNStringValue(article, @"headline");
+    NSString *story = ESPNStringValue(article, @"story");
+    if (![article isKindOfClass:[NSDictionary class]] || ([headline length] == 0 && [story length] == 0))
+        return ESPNBoxScorePage(@"Story",
+                                @"<div class=bar>STORY</div>"
+                                 "<div class=none>This story is not available.</div>");
+
+    NSMutableString *body = [NSMutableString string];
+    [body appendString:@"<div class=bar>STORY</div><div class=story>"];
+    if ([headline length]) [body appendFormat:@"<h2>%@</h2>", ESPNHTMLEscape(headline)];
+    NSString *byline = ESPNStringValue(article, @"byline");
+    NSString *published = ESPNStringValue(article, @"published");
+    NSMutableArray *by = [NSMutableArray array];
+    if ([byline length]) [by addObject:byline];
+    if ([published length]) [by addObject:(ESPNHeadlineDate(published) ?: published)];
+    if ([by count])
+        [body appendFormat:@"<div class=by>%@</div>", ESPNHTMLEscape([by componentsJoinedByString:@" · "])];
+    if ([story length]) [body appendString:ESPNWithoutLinks(story)];
+    [body appendString:@"</div>"];
+    return ESPNBoxScorePage(@"Story", body);
+}
+
+// A clip from the site API. iOS 6's <video> plays HLS, so the page points at the
+// clip's HLS playlist and the device's own player takes it from there.
+static NSString *ESPNVideoHTML(NSData *json) {
+    id root = nil;
+    if ([json length]) root = [NSJSONSerialization JSONObjectWithData:json options:0 error:NULL];
+    NSArray *items = ESPNArrayValue(root, @"videos");
+    NSDictionary *clip = [items count] ? [items objectAtIndex:0] : nil;
+    NSDictionary *links = ESPNDictValue(clip, @"links");
+    NSString *hls = ESPNStringValue(ESPNDictValue(ESPNDictValue(links, @"source"), @"HLS"),
+                                    @"href");
+    if (![clip isKindOfClass:[NSDictionary class]] || [hls length] == 0)
+        return ESPNBoxScorePage(@"Video",
+                                @"<div class=bar>VIDEO</div>"
+                                 "<div class=none>This clip has no playable copy.</div>");
+
+    NSString *headline = ESPNStringValue(clip, @"headline");
+    NSString *description = ESPNStringValue(clip, @"description");
+    NSString *poster = ESPNStringValue(ESPNDictValue(clip, @"posterImages"), @"default");
+    if ([poster length] == 0) poster = ESPNStringValue(clip, @"thumbnail");
+    // Plain http, as everywhere else here: the 2011 stack's TLS is what this
+    // device cannot be relied on for, and ESPN's CDN answers http as well.
+    if ([[hls lowercaseString] hasPrefix:@"https://"])
+        hls = [@"http://" stringByAppendingString:[hls substringFromIndex:8]];
+    NSMutableString *body = [NSMutableString string];
+    [body appendString:@"<div class=bar>VIDEO</div><div class=story>"];
+    [body appendFormat:@"<video controls=\"controls\" width=\"100%%\" poster=\"%@\" src=\"%@\"></video>",
+                       ESPNHTMLEscape(poster ?: @""), ESPNHTMLEscape(hls)];
+    if ([headline length]) [body appendFormat:@"<h2>%@</h2>", ESPNHTMLEscape(headline)];
+    if ([description length]) [body appendFormat:@"<p>%@</p>", ESPNHTMLEscape(description)];
+    [body appendString:@"</div>"];
+    return ESPNBoxScorePage(@"Video", body);
 }
 
 // The standings tab: one block per conference, one row per team. The payload is

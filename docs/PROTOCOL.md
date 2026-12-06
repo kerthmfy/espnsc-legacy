@@ -317,6 +317,28 @@ board asks `standings/build?sport=auto` and is handed
 2026 races (Clash at Bowman Gray through Texas) under the season strip. Its scores
 come from `dashboard?sport=auto&groupId=2`, which answers `200` (64 176 B).
 
+### The iPad's story and clip pages, 2026-12-06
+
+A tapped headline opens ESPN's own mobile page, not a view of the app's: the
+app's `urlFormats` maps the `story` format to `http://m.espn.com/mobile/story?[uri]`
+and the headline item carries `uri` `storyId=<id>&appsrc=sc`. Measured on the iPad
+on 2026-12-06, a tap asked
+`m.espn.com/mobile/story?storyId=50700614&appsrc=sc&lang=en&timeOffset=480`,
+and that host answers today with ESPN's 2026 website (`200`, 287 070 B), which a
+6.1.3 web view cannot draw: it goes nowhere.
+
+Since 1.8.0 RE-SPNPad answers that page itself. The route is the one the router
+already knows (`ESPNIsStoryPageURL` / `ESPNStoryAPIURL`, and
+`ESPNIsVideoPageURL` / `ESPNVideoClipAPIURL` for `m.espn.com/general/video?vid=`),
+and the page is the iPhone's: `ESPNStoryHTML` and `ESPNVideoHTML` moved into
+`tweak/ESPNPages.h`. Measured against the same story's JSON
+(`content.core.api.espn.com/v1/sports/news/50700614`, `200`, 5 873 B), the page is
+3 985 B: a STORY bar, the headline, the date in words, and the story's HTML with
+its `<a>` tags stripped, because those links lead to espn.com and a tap on one
+would leave the reader for the same dead end. A wide page (the iPad) gets the
+reader's type and measure through `@media (min-width:480px)` — 16 px on a 640-pt
+column, where the iPhone's 320-pt page keeps 12 px.
+
 ### The iPad's headlines, 2026-12-06
 
 The iPad's board carries its headlines in the *dashboard* payload (its third

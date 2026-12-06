@@ -494,3 +494,71 @@ Measured after the change: the dashboard answer logged 22 526 B where it logged
 25 048 B, and the Headlines panel reads "Sunday, December 6, 2026 —
 Randle, Nets to visit Giddey, Bulls" down the panel, with the Coors Light cell
 where it was (`capture/screens/scorecenter-ipad-headlines-2026-12-06.png`).
+
+
+## 13. A tapped headline: a reader page instead of ESPN's website
+
+Tapping a headline on the iPad went to ESPN's own mobile page, and that page no
+longer exists: `m.espn.com/mobile/story` now answers with the 2026 website,
+which a 6.1.3 web view cannot draw. The app builds that URL itself, from the
+`story` format in its `urlFormats` table (`http://m.espn.com/mobile/story?[uri]`)
+and the item's `uri` (`storyId=<id>&appsrc=sc`), so the request can be seen in
+the device log after a real tap:
+
+```
+{"u":"http:\/\/m.espn.com\/mobile\/story?storyId=50700614&appsrc=sc&lang=en&timeOffset=480",
+ "v":"http:\/\/m.espn.com\/mobile\/story?storyId=50700614&appsrc=sc&lang=en&timeOffset=480",
+ "s":200,"b":287070}
+```
+
+That is 287 070 B of ESPN's modern site. The route the page's id needs is the one
+the router already knows for the iPhone:
+
+```objc
+if (ESPNIsStoryPageURL(url))     api = ESPNStoryAPIURL(url);        // news/<id>
+if (ESPNIsVideoPageURL(url))     api = ESPNVideoClipAPIURL(url);    // video/clips/<id>
+```
+
+and the reader page is the iPhone's: `ESPNStoryHTML` and `ESPNVideoHTML` moved
+into `tweak/ESPNPages.h`, and `RESPNPadProtocol` answers the app's request with
+them and `Content-Type: text/html`:
+
+```objc
+// in startLoading, before the legacy candidates
+if (ESPNIsStoryPageURL(url)) {
+    self.pageMode = 1;
+    page = ESPNStoryAPIURL(url);
+} else if (ESPNIsVideoPageURL(url)) {
+    self.pageMode = 2;
+    page = ESPNVideoClipAPIURL(url);
+}
+
+// in connectionDidFinishLoading
+if (self.pageMode != 0 && [body length] != 0) {
+    NSString *html = (self.pageMode == 2) ? ESPNVideoHTML(self.body)
+                                          : ESPNStoryHTML(self.body);
+    body = [html dataUsingEncoding:NSUTF8StringEncoding];
+    // ... and Content-Type: text/html on the response
+}
+```
+
+Two things make it a *reader* rather than another browser:
+
+1. **The story's own links are stripped.** Its HTML is full of links to
+   `www.espn.com`, and a tap on one would leave the reader for the same dead end.
+   `ESPNWithoutLinks` removes the tags and keeps the text.
+2. **A wide page gets the reader's type and measure.** The app's story view is
+   full screen on the iPad, where 12 px across 768 pt is unreadable: the page's
+   CSS gives `.story` a 640-pt measure and, through
+   `@media (min-width:480px)`, 16 px type and a 24 px headline. The iPhone's
+   320-pt page is unchanged.
+
+The date is put in words too (`ESPNHeadlineDate`, the same helper the headline
+items use), because the JSON sends `2026-12-06T07:04:34Z`.
+
+Checked on the Mac against the story's own JSON
+(`content.core.api.espn.com/v1/sports/news/50700614`, 5 873 B): the page is
+3 985 B, with the headline, `Sunday, December 6, 2026`, and the story text with
+no `<a>` left in it (`no links left`). On the device, the same request was
+confirmed as the one a tap makes; the reader page itself is served by the protocol
+branch above.

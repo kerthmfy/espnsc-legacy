@@ -365,68 +365,6 @@ static NSString *ESPNArticleHTML(NSData *json, BOOL preview) {
 // tab its game deserves, so the payload's own state decides which it was.
 static NSString *ESPNRecapHTML(NSData *json) { return ESPNArticleHTML(json, NO); }
 
-// A story from the site API's news endpoint: the same `story` HTML as the recap,
-// only the article is at the top level instead of under `article`.
-static NSString *ESPNStoryHTML(NSData *json) {
-    id root = nil;
-    if ([json length]) root = [NSJSONSerialization JSONObjectWithData:json options:0 error:NULL];
-    NSArray *items = ESPNArrayValue(root, @"headlines");
-    NSDictionary *article = [items count] ? [items objectAtIndex:0] : nil;
-    NSString *headline = ESPNStringValue(article, @"headline");
-    NSString *story = ESPNStringValue(article, @"story");
-    if (![article isKindOfClass:[NSDictionary class]] || ([headline length] == 0 && [story length] == 0))
-        return ESPNBoxScorePage(@"Story",
-                                @"<div class=bar>STORY</div>"
-                                 "<div class=none>This story is not available.</div>");
-
-    NSMutableString *body = [NSMutableString string];
-    [body appendString:@"<div class=bar>STORY</div><div class=story>"];
-    if ([headline length]) [body appendFormat:@"<h2>%@</h2>", ESPNHTMLEscape(headline)];
-    NSString *byline = ESPNStringValue(article, @"byline");
-    NSString *published = ESPNStringValue(article, @"published");
-    NSMutableArray *by = [NSMutableArray array];
-    if ([byline length]) [by addObject:byline];
-    if ([published length]) [by addObject:published];
-    if ([by count])
-        [body appendFormat:@"<div class=by>%@</div>", ESPNHTMLEscape([by componentsJoinedByString:@" · "])];
-    if ([story length]) [body appendString:story];
-    [body appendString:@"</div>"];
-    return ESPNBoxScorePage(@"Story", body);
-}
-
-// A clip from the site API. iOS 6's <video> plays HLS, so the page points at the
-// clip's HLS playlist and the device's own player takes it from there.
-static NSString *ESPNVideoHTML(NSData *json) {
-    id root = nil;
-    if ([json length]) root = [NSJSONSerialization JSONObjectWithData:json options:0 error:NULL];
-    NSArray *items = ESPNArrayValue(root, @"videos");
-    NSDictionary *clip = [items count] ? [items objectAtIndex:0] : nil;
-    NSDictionary *links = ESPNDictValue(clip, @"links");
-    NSString *hls = ESPNStringValue(ESPNDictValue(ESPNDictValue(links, @"source"), @"HLS"),
-                                    @"href");
-    if (![clip isKindOfClass:[NSDictionary class]] || [hls length] == 0)
-        return ESPNBoxScorePage(@"Video",
-                                @"<div class=bar>VIDEO</div>"
-                                 "<div class=none>This clip has no playable copy.</div>");
-
-    NSString *headline = ESPNStringValue(clip, @"headline");
-    NSString *description = ESPNStringValue(clip, @"description");
-    NSString *poster = ESPNStringValue(ESPNDictValue(clip, @"posterImages"), @"default");
-    if ([poster length] == 0) poster = ESPNStringValue(clip, @"thumbnail");
-    // Plain http, as everywhere else here: the 2011 stack's TLS is what this
-    // device cannot be relied on for, and ESPN's CDN answers http as well.
-    if ([[hls lowercaseString] hasPrefix:@"https://"])
-        hls = [@"http://" stringByAppendingString:[hls substringFromIndex:8]];
-    NSMutableString *body = [NSMutableString string];
-    [body appendString:@"<div class=bar>VIDEO</div><div class=story>"];
-    [body appendFormat:@"<video controls=\"controls\" width=\"100%%\" poster=\"%@\" src=\"%@\"></video>",
-                       ESPNHTMLEscape(poster ?: @""), ESPNHTMLEscape(hls)];
-    if ([headline length]) [body appendFormat:@"<h2>%@</h2>", ESPNHTMLEscape(headline)];
-    if ([description length]) [body appendFormat:@"<p>%@</p>", ESPNHTMLEscape(description)];
-    [body appendString:@"</div>"];
-    return ESPNBoxScorePage(@"Video", body);
-}
-
 #pragma mark - the game screen's button bar
 
 // The bar is filled from the tile's own `buttons` array, and almost none of

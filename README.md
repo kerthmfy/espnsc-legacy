@@ -14,7 +14,8 @@ Not affiliated with ESPN.
   swaps its July 2015 payload items for the live ones
 - Videos: ESPN's live clips, and a tapped clip plays on the device
 - A game's STATS, RECAP and PREVIEW, rebuilt from ESPN's own game JSON
-- An article, rebuilt from ESPN's own story HTML
+- An article, rebuilt from ESPN's own story HTML, on both apps: a
+  tapped headline is a reader page, not ESPN's website
 - Standings, drawn from ESPN's own standings data, on both apps: the
   iPad's panel is a page of this tweak's, not the payload's text
 
