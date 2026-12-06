@@ -811,7 +811,11 @@ A busy edge now and then drops an image: `gb.png` answered `200` three times and
 `-1001` once on the same day, and a dropped logo drew a tile with no team mark.
 An image that fails is asked for again once on the other CDN name —
 `a.espncdn.com` and `i.espncdn.com` serve the same `/combiner/i` path — and an
-image gets a 12 s leash instead of 25 s. `media.video-cdn.espn.com` has stopped
+image gets a 12 s leash instead of 25 s. The CDNs' **https does not answer on
+this device** either: measured 2026-12-07, `https` on `a.espncdn.com` and
+`i.espncdn.com` answers `000` while `http` answers `200` (1 429 B), which is why
+a board refreshed with no logos. So an image is always asked for over http, in
+`ESPNCandidatesForURLPreferring`, before any other route. `media.video-cdn.espn.com` has stopped
 answering from the desktop as well, so its posters get 6 s and no retry. After
 the change, a launch and an NBA switch made 33 requests with no timeout.
 

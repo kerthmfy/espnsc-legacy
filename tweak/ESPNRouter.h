@@ -169,6 +169,19 @@ static NSURL *ESPNMirroredImageURL(NSURL *url) {
     return [NSURL URLWithString:text];
 }
 
+// The image CDNs answer http from this device but their https does not:
+// measured 2026-12-07, https on a.espncdn.com and i.espncdn.com answer 000,
+// while http answers 200 (1 429 B). An image has no page to rebuild, so it is
+// simply asked for over http.
+static NSURL *ESPNPlainImageURL(NSURL *url) {
+    if (!ESPNIsImageURL(url)) return url;
+    if ([[url scheme] caseInsensitiveCompare:@"https"] != NSOrderedSame) return url;
+    NSMutableString *text = [NSMutableString stringWithFormat:@"http://%@%@",
+                             [url host], [url path] ?: @""];
+    if ([[url query] length]) [text appendFormat:@"?%@", [url query]];
+    return [NSURL URLWithString:text];
+}
+
 // The host that stopped answering: measured on 2026-12-06, media.video-cdn.espn.com
 // timed out from the desktop as well as on the device, so its posters are given a
 // short leash instead of the full timeout.
@@ -274,6 +287,11 @@ static BOOL ESPNTopCacheValid(double cachedAt, double now, double ttl) {
 // leagues stay behind it as the fallback: a cached league that has gone quiet
 // degrades to the full walk rather than to nothing.
 static NSArray *ESPNCandidatesForURLPreferring(NSURL *url, NSString *preferredLeague) {
+    // An image is not a route: it is asked for over http, where the CDN answers.
+    if (ESPNIsImageURL(url)) {
+        NSURL *plain = ESPNPlainImageURL(url);
+        return (plain ? [NSArray arrayWithObject:plain] : [NSArray array]);
+    }
     NSString *host = [[url host] lowercaseString];
     if (!ESPNIsLegacyHost(host)) return [NSArray array];
 
