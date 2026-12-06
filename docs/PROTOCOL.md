@@ -233,6 +233,14 @@ the app's own empty state, not a miss: the ESI feed it draws that panel from has
 no teams or games in its query. The panels page horizontally, which a root shell
 cannot swipe, so VIDEOS and STANDINGS on the iPad are the one thing not walked.
 
+In portrait the board stops 66 pt above the window's bottom and leaves a flat grey
+band: the same ad slot, one banner taller. That band is **not** removed. Its
+container is `ESPNSCScoreboardMicroViewContainer`, which only exists once the app
+has opened a sport, and it loads in a bundle after this tweak is injected: a Logos
+hook on it never attached, and a run-time hook taken with `method_setImplementation`
+on the first request never ran either (no `band` line in the log on the iPad). In
+landscape the board fills the screen, so there is no band to remove there.
+
 ## Fallback: the keyed v1 API still answers
 
 Measured 2026-12-05, after the tables below were written. `api.espn.com` returns

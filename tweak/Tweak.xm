@@ -625,52 +625,65 @@ static void ESPNStripAdBand(UIView *content) {
     NSArray *subviews = [content subviews];
     if ([subviews count] < 2) return;
 
-    UIView *bar = nil;
-    for (UIView *v in subviews)
-        if ([v isKindOfClass:[UITabBar class]]) bar = v;
-    if (!bar) return;
-    CGFloat barTop = CGRectGetMinY([bar frame]);
-
-    // The slot is the full-width, banner-height view whose bottom edge is the
-    // tab bar's top edge. It is only hidden, not removed: the app resets its
-    // frames on every layout, so this has to be able to run again and again.
-    UIView *band = nil;
-    for (UIView *v in subviews) {
-        if (v == bar) continue;
-        CGRect f = [v frame];
-        if (CGRectGetMaxY(f) < barTop - 1 || CGRectGetMaxY(f) > barTop + 1) continue;
-        if (f.size.height < 40 || f.size.height > 60) continue;
-        if (f.size.width < CGRectGetWidth([content bounds]) - 1) continue;
-        band = v;
-    }
-    if (!band) return;
-    [band setHidden:YES];
-
-    // The board is the tall view that ends where the slot begins; it takes the
-    // slot's height so the scores run all the way down to the tab bar.
+    // Find the board first: the tallest full-width view. Everything below it,
+    // down to whatever closes the space, is the slot that no longer loads.
+    CGFloat width = CGRectGetWidth([content bounds]);
     UIView *board = nil;
     for (UIView *v in subviews) {
-        if (v == bar || v == band) continue;
         CGRect f = [v frame];
-        if (CGRectGetMaxY(f) < CGRectGetMinY([band frame]) - 1) continue;
-        if (CGRectGetMaxY(f) > CGRectGetMinY([band frame]) + 1) continue;
+        if (f.size.width < width - 1) continue;
         if (!board || f.size.height > CGRectGetHeight([board frame])) board = v;
     }
     if (!board) return;
 
-    CGFloat have = CGRectGetMaxY([board frame]);
-    if (have >= barTop - 1) return;                  // already filled: nothing to do
-    CGFloat grow = barTop - have;
-    CGRect f = [board frame];
-    f.size.height += grow;
-    [board setFrame:f];
-    for (UIView *inner in [board subviews]) {
-        if (![inner isKindOfClass:[UITableView class]]) continue;
-        CGRect g = [inner frame];
-        g.size.height += grow;
-        [inner setFrame:g];
+    CGFloat bottom = CGRectGetHeight([content bounds]);
+    if (bottom < 1) bottom = CGRectGetMaxY([content frame]);
+    CGFloat boardBottom = CGRectGetMaxY([board frame]);
+    CGFloat strip = bottom - boardBottom;
+    // The slot is one banner tall. A tab bar under the board is not part of it:
+    // that is the iPhone, where the bar is a sibling of the board.
+    UIView *bar = nil;
+    for (UIView *v in subviews)
+        if ([v isKindOfClass:[UITabBar class]]) bar = v;
+    if (bar) {
+        strip = CGRectGetMinY([bar frame]) - boardBottom;
+        bottom = CGRectGetMinY([bar frame]);
+        // Before 0.9.3 the slot was measured off the tab bar; keep that path.
+        if (strip < 20) {
+            for (UIView *v in subviews) {
+                CGRect f = [v frame];
+                if (v == bar || v == board) continue;
+                if (f.size.height < 40 || f.size.height > 60) continue;
+                if (f.size.width < width - 1) continue;
+                if (fabs(CGRectGetMaxY(f) - bottom) > 1) continue;
+                [v setHidden:YES];
+                strip = f.size.height;
+                break;
+            }
+        }
     }
-    ESPNLog(@"band", @"filled the empty ad slot", nil, 0, 0, 0, NO, 1);
+    if (strip < 20 || strip > 90) return;
+
+    // Anything that fills the slot is the dead slot itself.
+    for (UIView *v in subviews) {
+        if (v == board || v == bar) continue;
+        CGRect f = [v frame];
+        if (f.size.width < width - 1) continue;
+        if (CGRectGetMinY(f) < boardBottom - 1) continue;
+        [v setHidden:YES];
+    }
+
+    // The board takes the slot's height so the scores run to the bottom.
+    CGRect f = [board frame];
+    f.size.height += strip;
+    [board setFrame:f];
+    for (UIView *v in [board subviews]) {
+        if (![v isKindOfClass:[UITableView class]]) continue;
+        CGRect g = [v frame];
+        g.size.height += strip;
+        [v setFrame:g];
+    }
+    ESPNLog(@"band", @"filled the empty ad slot", nil, 0, (long long)strip, 0, NO, 1);
 }
 
 static void ESPNStripAdBandDeep(UIView *node) {
@@ -686,6 +699,9 @@ static void ESPNStripAdBandSoon(void) {
         ESPNStripAdBandDeep([[UIApplication sharedApplication] keyWindow]);
     });
 }
+
+@interface ESPNSCScoreboardMicroViewContainer : UIView
+@end
 
 %hook ESPNSCScoreboardViewController
 
