@@ -152,11 +152,10 @@ static double PadPanelWidth(void) {
         [[MPMoviePlayerController alloc] initWithContentURL:url];
     if (!player) return;
     self.player = player;
+    // Fullscreen is the player's own window, with its own Done button. Its view
+    // is not put into the app's window: that left the app looking at a black
+    // movie view with the player's window behind it, and no way back.
     [player setControlStyle:MPMovieControlStyleFullscreen];
-    UIWindow *window = [[UIApplication sharedApplication] keyWindow];
-    UIView *view = [player view];
-    [view setFrame:[window bounds]];
-    [window addSubview:view];
     [player prepareToPlay];
     [player play];
 }

@@ -364,7 +364,10 @@ playlist and its segments on a thread of its own, where a connection started by
 the protocol is never serviced — the same shape as the story page's `-1001`. Since
 1.9.5 `canInitWithRequest:` passes a `.m3u8`, a `.ts` and an `.mp4` straight
 through to the device's player, untouched, like the iPhone's web view already does
-for its own media.
+for its own media. Its `view` was also put into the app's window, which left the
+app looking at a black movie view with the player's own fullscreen window behind
+it and no way back; since 1.9.6 only the player's own fullscreen window is used,
+with its own Done button.
 
 The **Cold Hard Facts** cell is the app's own Coors Light module, and it is
 static: every request to `headlines/modules/chf` answers the same 4 166-B page

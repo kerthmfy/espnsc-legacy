@@ -665,6 +665,12 @@ a thread of its own, where a connection started by the protocol is never service
 `.m3u8`, `.ts` and `.mp4` straight through, untouched, to the device's own
 player, which is what the iPhone's web view was already getting.
 
+The player's `view` was also put into the app's window, and that was the black
+screen with no way back: the fullscreen style has a window of its own (with the
+Done button), and the app's window was left looking at the movie view behind it.
+Since 1.9.6 the player's view is not added anywhere; its own fullscreen window
+does the whole job.
+
 Measured after: the Videos panel draws its frames
 (`capture/screens/scorecenter-ipad-videos-2026-12-06.png`), and a tapped clip
 opens `m.espn.com/general/video?vid=<id>`, which the story/clip branch of
