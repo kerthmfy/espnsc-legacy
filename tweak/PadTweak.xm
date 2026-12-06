@@ -14,6 +14,7 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
+#import <MediaPlayer/MediaPlayer.h>
 #import "ESPNRouter.h"
 #import "ESPNPages.h"    // the standings page this web view draws
 
@@ -78,6 +79,7 @@ static double PadPanelWidth(void) {
 @property (nonatomic, assign) BOOL retrying;
 @property (nonatomic, assign) BOOL cancelled;
 @property (nonatomic, assign) NSInteger pageMode;   // 0 none, 1 story, 2 clip
+@property (nonatomic, strong) id player;
 @property (nonatomic, assign) double startedAt;
 @property (nonatomic, strong) NSURL *dialTarget;
 @property (nonatomic, assign) NSInteger pendingStatus;
@@ -127,6 +129,28 @@ static double PadPanelWidth(void) {
     }
     self.candidateIndex = 0;
     [self dial:[self.candidates objectAtIndex:0]];
+}
+
+// The iPad app's macro web view never starts a clip, whatever the page asks it
+// to do (a link is swallowed by its webView:shouldStartLoadWithRequest:, and its
+// <video> never gets the HLS), so the clip is given to the app's own player:
+// the tap that opened this page is the gesture it needs, and the page stays
+// behind it. MPMovieControlStyleFullscreen is 2.
+- (void)playClip:(NSString *)hls {
+    if ([hls length] == 0) return;
+    NSURL *url = [NSURL URLWithString:hls];
+    if (!url) return;
+    MPMoviePlayerController *player =
+        [[MPMoviePlayerController alloc] initWithContentURL:url];
+    if (!player) return;
+    self.player = player;
+    [player setControlStyle:MPMovieControlStyleFullscreen];
+    UIWindow *window = [[UIApplication sharedApplication] keyWindow];
+    UIView *view = [player view];
+    [view setFrame:[window bounds]];
+    [window addSubview:view];
+    [player prepareToPlay];
+    [player play];
 }
 
 // A story's web view asks for its page on WebThread, and a connection started
@@ -183,6 +207,19 @@ static double PadPanelWidth(void) {
                    [target absoluteString], (status ? status : 200),
                    (long long)[body length],
                    ([NSDate timeIntervalSinceReferenceDate] - self.startedAt) * 1000.0);
+            // A clip's page comes with its player, opened over the page.
+            if (self.pageMode == 2 && [json length]) {
+                id root = [NSJSONSerialization JSONObjectWithData:json options:0 error:NULL];
+                NSArray *items = ESPNArrayValue(root, @"videos");
+                NSDictionary *clip = [items count] ? [items objectAtIndex:0] : nil;
+                NSDictionary *source = ESPNDictValue(ESPNDictValue(clip, @"links"), @"source");
+                NSString *hls = ESPNStringValue(ESPNDictValue(source, @"HLS"), @"href");
+                if ([hls length] == 0) hls = ESPNStringValue(ESPNDictValue(source, @"HD"), @"href");
+                if ([hls length] == 0) hls = ESPNStringValue(source, @"href");
+                if ([hls length] && [[hls lowercaseString] hasPrefix:@"https://"])
+                    hls = [@"http://" stringByAppendingString:[hls substringFromIndex:8]];
+                if ([hls length]) [self playClip:hls];
+            }
         });
     });
 }

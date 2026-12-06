@@ -639,8 +639,24 @@ controls and starts the HLS on a tap
 macro web view shows the poster and never puts the video's native control on
 screen, and its `webView:shouldStartLoadWithRequest:navigationType:` swallows a
 link out of the page — so the button that navigated to the mp4 was a dead tap.
-The button calls the video element's own `play()` instead (a user gesture, no
-navigation), which starts the clip the same way on both.
+The button was made to call the video element's own `play()` instead (a user
+gesture, no navigation) — and it still did not start, because that web view does
+not run the page's script at all. The iPad's macro web view is the whole
+difference, and no markup gets around it, so the clip is handed to something that
+is not the web view: the app's own `MPMoviePlayerController` (its class is in the
+app's binary). A tap on a clip already opens its page, which is the gesture, and
+when the clip's JSON arrives the tweak opens the player fullscreen over the page:
+
+```objc
+MPMoviePlayerController *player = [[MPMoviePlayerController alloc] initWithContentURL:url];
+[player setControlStyle:MPMovieControlStyleFullscreen];
+[[player view] setFrame:[window bounds]];
+[window addSubview:[player view]];
+[player prepareToPlay];
+[player play];
+```
+
+`RESPNPad_FRAMEWORKS` gains `MediaPlayer` for the class.
 
 Measured after: the Videos panel draws its frames
 (`capture/screens/scorecenter-ipad-videos-2026-12-06.png`), and a tapped clip

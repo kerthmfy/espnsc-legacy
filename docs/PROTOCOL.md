@@ -350,10 +350,13 @@ Why the iPad needed that where the iPhone did not: the iPhone's web view shows t
 `capture/screens/scorecenter-video-page-2026-12-06.png` page), while the iPad
 app's macro web view draws the poster and never puts the video's native control on
 screen, and its `webView:shouldStartLoadWithRequest:navigationType:` swallows a
-link out of the page — so a button that navigated to the mp4 was a dead tap. The
-button now calls the video element's own `play()` instead
-(`onclick`, a user gesture, no navigation), and the mp4 is kept for the player
-that a tap opens.
+link out of the page — so a button that navigated to the mp4 was a dead tap, and
+the page's own `play()` (tried in 1.9.3) did not start it either: that web view
+does not run the page's script. So since 1.9.4 the clip is not left to the web
+view at all. A tap on a clip already opens its page, and that is the gesture the
+device needs: when the clip's JSON arrives, RE-SPNPad hands its HLS to the app's
+own `MPMoviePlayerController` (the class the app already carries, measured in its
+binary) and opens it fullscreen over the page, which stays behind it.
 
 The **Cold Hard Facts** cell is the app's own Coors Light module, and it is
 static: every request to `headlines/modules/chf` answers the same 4 166-B page

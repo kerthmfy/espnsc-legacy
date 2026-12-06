@@ -20,7 +20,7 @@ RESPN_FRAMEWORKS = Foundation UIKit CoreGraphics
 # Never drop this flag.
 RESPN_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -Wno-unused-function -marm
 RESPNPad_FILES = PadTweak.xm
-RESPNPad_FRAMEWORKS = Foundation UIKit CoreGraphics
+RESPNPad_FRAMEWORKS = Foundation UIKit CoreGraphics MediaPlayer
 RESPNPad_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -Wno-unused-function -marm
 
 include $(THEOS_MAKE_PATH)/tweak.mk
