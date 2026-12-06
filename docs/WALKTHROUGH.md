@@ -614,6 +614,14 @@ static NSString *ESPNLiveVideoImage(NSString *uri) {
 }
 ```
 
+Measured after, with a bite in between: the first build's clip page said "This clip
+has no playable copy", because the page's fetch of the clip's JSON came back empty.
+The content API is sensitive to the user agent the same way the news endpoint is —
+measured on 2026-12-06, the same story takes 0.086 s for a desktop user agent,
+**19.2 s** for `ScoreCenter/82 CFNetwork`, and fails outright for the iPad's own —
+so the page's fetch now sets the news endpoint's desktop agent, tries twice at 20 s,
+and falls back to the clip's plain mp4 when the JSON carries no HLS.
+
 Measured after: the Videos panel draws its frames
 (`capture/screens/scorecenter-ipad-videos-2026-12-06.png`), and a tapped clip
 opens `m.espn.com/general/video?vid=<id>`, which the story/clip branch of

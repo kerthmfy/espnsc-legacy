@@ -309,15 +309,17 @@ static NSString *ESPNStoryHTML(NSData *json) {
 }
 
 // A clip from the site API. iOS 6's <video> plays HLS, so the page points at the
-// clip's HLS playlist and the device's own player takes it from there.
+// clip's HLS playlist and the device's own player takes it from there; a clip with
+// no HLS falls back to its plain mp4, which the same player also takes.
 static NSString *ESPNVideoHTML(NSData *json) {
     id root = nil;
     if ([json length]) root = [NSJSONSerialization JSONObjectWithData:json options:0 error:NULL];
     NSArray *items = ESPNArrayValue(root, @"videos");
     NSDictionary *clip = [items count] ? [items objectAtIndex:0] : nil;
-    NSDictionary *links = ESPNDictValue(clip, @"links");
-    NSString *hls = ESPNStringValue(ESPNDictValue(ESPNDictValue(links, @"source"), @"HLS"),
-                                    @"href");
+    NSDictionary *source = ESPNDictValue(ESPNDictValue(clip, @"links"), @"source");
+    NSString *hls = ESPNStringValue(ESPNDictValue(source, @"HLS"), @"href");
+    if ([hls length] == 0) hls = ESPNStringValue(ESPNDictValue(source, @"HD"), @"href");
+    if ([hls length] == 0) hls = ESPNStringValue(source, @"href");
     if (![clip isKindOfClass:[NSDictionary class]] || [hls length] == 0)
         return ESPNBoxScorePage(@"Video",
                                 @"<div class=bar>VIDEO</div>"
@@ -331,6 +333,8 @@ static NSString *ESPNVideoHTML(NSData *json) {
     // device cannot be relied on for, and ESPN's CDN answers http as well.
     if ([[hls lowercaseString] hasPrefix:@"https://"])
         hls = [@"http://" stringByAppendingString:[hls substringFromIndex:8]];
+    if ([[poster lowercaseString] hasPrefix:@"https://"])
+        poster = [@"http://" stringByAppendingString:[poster substringFromIndex:8]];
     NSMutableString *body = [NSMutableString string];
     [body appendString:@"<div class=bar>VIDEO</div><div class=story>"];
     [body appendFormat:@"<video controls=\"controls\" width=\"100%%\" poster=\"%@\" src=\"%@\"></video>",

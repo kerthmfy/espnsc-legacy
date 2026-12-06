@@ -135,18 +135,32 @@ static double PadPanelWidth(void) {
 // handled request, so neither this protocol nor that run loop is in the way.
 - (void)fetchPage:(NSURL *)target {
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:target
-            cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:15.0];
-        [request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
-        [NSURLProtocol setProperty:@YES forKey:kPadHandledKey inRequest:request];
+        NSData *json = nil;
+        NSInteger status = 0;
         NSURLResponse *response = nil;
         NSError *error = nil;
-        NSData *json = [NSURLConnection sendSynchronousRequest:request
+        // These two endpoints are slow at times: measured 2026-12-06, the story
+        // took 19 s for one user agent where the clip took 0.7 s. Two tries, 20 s
+        // each, cover the slow edge without holding the app for a minute.
+        for (int attempt = 0; attempt < 2 && ![json length]; attempt++) {
+            NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:target
+                cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:20.0];
+            [request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
+            // The content API is slow or refuses the app's own user agent too:
+            // measured 2026-12-06, the same story took 19 s for ScoreCenter/82
+            // and 0.086 s for a desktop one, and 0.024 s was taken for a clip.
+            [request setValue:kPadNewsUserAgent forHTTPHeaderField:@"User-Agent"];
+            [NSURLProtocol setProperty:@YES forKey:kPadHandledKey inRequest:request];
+            response = nil;
+            error = nil;
+            json = [NSURLConnection sendSynchronousRequest:request
                                               returningResponse:&response
                                                           error:&error];
-        NSInteger status = 0;
-        if ([response isKindOfClass:[NSHTTPURLResponse class]])
-            status = [(NSHTTPURLResponse *)response statusCode];
+            status = 0;
+            if ([response isKindOfClass:[NSHTTPURLResponse class]])
+                status = [(NSHTTPURLResponse *)response statusCode];
+            if (status >= 400) json = nil;
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
             if (self.cancelled) return;
             // The builders answer a page even for no JSON: a reader saying the
