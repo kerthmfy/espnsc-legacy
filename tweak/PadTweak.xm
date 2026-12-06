@@ -596,10 +596,21 @@ static void PadPickSportInDrawer(void) {
                 goto next;
             if ([table numberOfSections] <= 2 || [table numberOfRowsInSection:2] == 0)
                 goto next;
-            // Section 2 is the sports list; row 0 is the one in season first.
+            // Section 2 is the sports list, and the NBA is the default board
+            // (MLB, NFL, NBA, NHL, PGA, NASCAR in the app's own list). The row
+            // is found by its name, and its place is only a fallback.
+            NSInteger row = 2;
+            for (NSInteger i = 0; i < (NSInteger)[table numberOfRowsInSection:2]; i++) {
+                UITableViewCell *cell =
+                    [table cellForRowAtIndexPath:[NSIndexPath indexPathForRow:i inSection:2]];
+                NSString *text = [[cell textLabel] text];
+                if ([text caseInsensitiveCompare:@"NBA"] != NSOrderedSame) continue;
+                row = i;
+                break;
+            }
             [delegate tableView:table
-                didSelectRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:2]];
-            PadLog(@"picked", @"first sport", nil, 0, 0, 0);
+                didSelectRowAtIndexPath:[NSIndexPath indexPathForRow:row inSection:2]];
+            PadLog(@"picked", @"the NBA board", nil, (NSInteger)row, 0, 0);
             return;
         }
     next:
