@@ -336,7 +336,14 @@ same host-and-prefix swap and plain http. Measured on the iPad: the Videos panel
 draws its frames (`capture/screens/scorecenter-ipad-videos-2026-12-06.png`), and a
 tapped clip opens `m.espn.com/general/video?vid=<id>`, which is answered with
 the clip page (see above), whose `<video>` takes the clip's HLS playlist
-(`cmp-espn.media.dssott.com/.../playlist.m3u8`, `200` over http, 2 731 B).
+(`cmp-espn.media.dssott.com/.../playlist.m3u8`, `200` over http, 2 731 B; its
+variants answer `200`/569 B and its segments `200`/177 848 B). A 6.1.3 web view
+draws a `<video>`'s poster but no control until it is tapped, and on the iPad that
+read as "no way to play it": since 1.9.2 the poster carries a play button of its
+own (a CSS circle with a triangle over it) that links to the clip's plain mp4
+(`espnmedia-cdn.akamaized.net/espn/media/16x9/.../….mp4`, `206` over http), so a
+tap opens the device's player either way. The poster is the clip's own
+`posterImages.default.href` (`200`, 29 835 B, 576×324), not the thumbnail.
 
 The **Cold Hard Facts** cell is the app's own Coors Light module, and it is
 static: every request to `headlines/modules/chf` answers the same 4 166-B page

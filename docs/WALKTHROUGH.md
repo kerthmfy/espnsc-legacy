@@ -622,6 +622,16 @@ measured on 2026-12-06, the same story takes 0.086 s for a desktop user agent,
 so the page's fetch now sets the news endpoint's desktop agent, tries twice at 20 s,
 and falls back to the clip's plain mp4 when the JSON carries no HLS.
 
+Then the page loaded but there was no way to play it: a 6.1.3 web view draws a
+`<video>`'s poster and nothing else until the video itself is tapped, so the poster
+now carries a play button of its own — a CSS circle with a triangle, absolutely
+placed over it — as a link to the clip's plain mp4
+(`espnmedia-cdn.akamaized.net/espn/media/16x9/.../….mp4`, `206` over http), which
+the device's own player opens. The poster is also the real one now, the clip's
+`posterImages.default.href` (576×324, `200`, 29 835 B), where the first page had
+fallen back to the small thumbnail because that field is an object
+(`{href,width,height}`) and a string read from it was always nil.
+
 Measured after: the Videos panel draws its frames
 (`capture/screens/scorecenter-ipad-videos-2026-12-06.png`), and a tapped clip
 opens `m.espn.com/general/video?vid=<id>`, which the story/clip branch of

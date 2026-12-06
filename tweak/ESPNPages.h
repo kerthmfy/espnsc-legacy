@@ -51,6 +51,16 @@ static NSString *ESPNBoxScorePageWidth(NSString *title, NSString *body, double w
          ".story p{margin:0 0 9px}"
          ".story .by{color:#8d8d8d;font-size:10px;margin-bottom:10px}"
          ".story a{color:#79b8ff;text-decoration:none}"
+         ".player{position:relative;max-width:640px;margin:0 auto}"
+         ".player video{display:block;width:100%%;background:#000}"
+         // A 6.1.3 web view shows a video's poster but no control until it is
+         // tapped, so the poster carries a button of its own: a tap opens the
+         // clip's mp4 in the device's player, while the video under it keeps the
+         // HLS for the inline player.
+         ".player .play{position:absolute;left:50%%;top:50%%;width:64px;height:64px;"
+         "margin:-32px 0 0 -32px;background:rgba(0,0,0,.6);border:2px solid #fff;"
+         "border-radius:34px;color:#fff;font:26px/58px Helvetica,Arial,sans-serif;"
+         "text-align:center;text-decoration:none}"
          // The iPad's story page is a full-screen web view, where 12 px across
          // 768 pt is unreadable: a wide page gets the reader's type and measure.
          "@media (min-width:480px){.story{font-size:16px;line-height:1.55}"
@@ -327,18 +337,29 @@ static NSString *ESPNVideoHTML(NSData *json) {
 
     NSString *headline = ESPNStringValue(clip, @"headline");
     NSString *description = ESPNStringValue(clip, @"description");
-    NSString *poster = ESPNStringValue(ESPNDictValue(clip, @"posterImages"), @"default");
+    // `posterImages.default` is an object of its own ({href,width,height}),
+    // so the href is read from it, and the thumbnail is only a fallback.
+    NSString *poster = ESPNStringValue(
+        ESPNDictValue(ESPNDictValue(clip, @"posterImages"), @"default"), @"href");
     if ([poster length] == 0) poster = ESPNStringValue(clip, @"thumbnail");
+    NSString *mp4 = ESPNStringValue(source, @"href");
+    if ([mp4 length] == 0) mp4 = ESPNStringValue(ESPNDictValue(source, @"HD"), @"href");
     // Plain http, as everywhere else here: the 2011 stack's TLS is what this
     // device cannot be relied on for, and ESPN's CDN answers http as well.
     if ([[hls lowercaseString] hasPrefix:@"https://"])
         hls = [@"http://" stringByAppendingString:[hls substringFromIndex:8]];
     if ([[poster lowercaseString] hasPrefix:@"https://"])
         poster = [@"http://" stringByAppendingString:[poster substringFromIndex:8]];
+    if ([[mp4 lowercaseString] hasPrefix:@"https://"])
+        mp4 = [@"http://" stringByAppendingString:[mp4 substringFromIndex:8]];
     NSMutableString *body = [NSMutableString string];
     [body appendString:@"<div class=bar>VIDEO</div><div class=story>"];
-    [body appendFormat:@"<video controls=\"controls\" width=\"100%%\" poster=\"%@\" src=\"%@\"></video>",
+    [body appendFormat:@"<div class=player><video controls=\"controls\" width=\"100%%\""
+                       " poster=\"%@\" src=\"%@\"></video>",
                        ESPNHTMLEscape(poster ?: @""), ESPNHTMLEscape(hls)];
+    if ([mp4 length])
+        [body appendFormat:@"<a class=play href=\"%@\">&#9654;</a>", ESPNHTMLEscape(mp4)];
+    [body appendString:@"</div>"];
     if ([headline length]) [body appendFormat:@"<h2>%@</h2>", ESPNHTMLEscape(headline)];
     if ([description length]) [body appendFormat:@"<p>%@</p>", ESPNHTMLEscape(description)];
     [body appendString:@"</div>"];
