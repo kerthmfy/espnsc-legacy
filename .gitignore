@@ -8,3 +8,6 @@ packages/
 
 # The second checkout of this repo, if it is ever cloned in place again.
 respn/
+
+# The walkthrough stays on the machine it is written on, not in the repo.
+docs/WALKTHROUGH.md

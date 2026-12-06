@@ -53,5 +53,4 @@ clang -fobjc-arc -framework Foundation tests/router_test.m -o /tmp/rt && /tmp/rt
 `-marm` is mandatory (see the Makefile): a Thumb-2 build puts even pointers in
 `__mod_init_func`, iOS 6 dyld calls them as ARM, and the app dies with SIGILL
 before `main()`. How the app talks to its old servers, and how each route is
-answered now, is in [docs/PROTOCOL.md](docs/PROTOCOL.md); how one of these jobs
-was done, command by command, is in [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md).
+answered now, is in [docs/PROTOCOL.md](docs/PROTOCOL.md).

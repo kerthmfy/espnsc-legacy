@@ -158,6 +158,7 @@ static double PadPanelWidth(void) {
     [player setControlStyle:MPMovieControlStyleFullscreen];
     [player prepareToPlay];
     [player play];
+
 }
 
 // A story's web view asks for its page on WebThread, and a connection started
