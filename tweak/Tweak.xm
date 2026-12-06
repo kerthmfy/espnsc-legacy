@@ -806,10 +806,6 @@ static void ESPNStripAdBandSoon(void) {
 - (void)startLoading {
     NSURLRequest *request = [self request];
     NSString *url = [[request URL] absoluteString];
-    self.startedAt = [NSDate timeIntervalSinceReferenceDate];
-    self.statusCode = 0;
-    self.bytes = 0;
-
     // Fixture first: lets one route be pinned while the mapping is checked.
     NSString *fixturePath = [[kFixtureDir stringByAppendingPathComponent:ESPNSlugForURL(url)]
                              stringByAppendingPathExtension:@"json"];

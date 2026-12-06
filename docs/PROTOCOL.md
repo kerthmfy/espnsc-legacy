@@ -631,3 +631,15 @@ drew as a black cut-out. The slot is hidden and the board and its table grow to
 the tab bar, on every layout, because the app lays its frames out again on each
 tab change. It is found by its frame, not by a class: it is a bare `UIView` the
 width of the screen and a banner tall, ending exactly where the tab bar begins.
+
+### Sign in
+
+The Sign In button is dead weight on the iPad, and it is not the tweak's to
+answer: it opens ESPN's own login web page in a `UIWebView`. Measured on the
+device on 2026-12-06: `m.espn.go.com/mobile/apps/reg/login` answers 200, and the
+page's `dcf.espn.com/.../Bootstrap.js` and `secure.espn.com/.../i18n` answer
+`-1001`, so the web view shows a black screen. The page is loaded by the web view
+itself, so neither the URL protocol nor a `%hook` on `UIWebView`'s `loadRequest:`
+replaced it (the page still drew ESPN's own SIGN IN). Replacing it needs the class
+the app uses to create that web view, which is the next thing to find; nothing for
+it is shipped.
