@@ -420,3 +420,77 @@ untouched: its payload is already in `rank` order, and it has its own POS column
 Measured after the change: Eastern Conference reads 1 PHI 18 6 .750 -, 2 MIA 14 7
 .667 2.5 … 15 MIL 5 18 .217 12.5, and Western Conference 1 SA 19 5 .792 - …
 exactly as ESPN's page does.
+
+
+## 12. The headlines: the board's own payload was frozen
+
+The iPad's HEADLINES panel drew stories from July 2015 ("Wall: I'm being paid
+same as Pistons' Jackson", "Wednesday, July 15, 2015") while the iPhone's
+Headlines tab showed the live ones. The reason is where each reads from: the
+iPhone's `v3/headlines` is replaced by the site API's news by the router, while
+the iPad's board carries its headlines in the **dashboard payload** itself, and
+that part of ESPN's old feed has not moved since 2015:
+
+```sh
+curl -s "http://www.espn.com/allsports/scorecenter/dashboard?sport=nba&lang=en&timeOffset=480" \
+  -o /tmp/dash-nba.json
+python3 - <<'PY'
+import json
+d = json.load(open('/tmp/dash-nba.json'))
+for s in d['dashboard']['sections']:
+    print(s.get('type'), s.get('header'))
+for s in d['dashboard']['sections']:
+    if s.get('type') != 'headlines': continue
+    for i in s['contents'][0]['contents']:
+        print(i.get('itemDate'), '|', i.get('linkText'), '|', i.get('headline'))
+PY
+```
+
+```
+events Scores
+videos Videos
+headlines Headlines
+webview Standings
+2015-07-15T22:07:43Z | Wall: I'm being paid same as Pistons' Jackson | None
+None | None | Coors Light Cold Hard Facts
+2015-07-14T14:21:36Z | Silver: NBA not planning to tweak… | None
+...
+```
+
+The live list is the site API's news, the same one the iPhone's Headlines tab is
+fed from:
+
+```sh
+curl -s -o /tmp/news.json "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/news?region=us&lang=en&contentorigin=espn&limit=12"
+python3 -c "import json; a=json.load(open('/tmp/news.json'))['articles']; print(len(a), a[0]['headline'])"
+# 12 Randle, Nets to visit Giddey, Bulls
+```
+
+So the item builder `ESPNHeadlineItems` moved into `tweak/ESPNPages.h`, both dylibs
+share it, and a dashboard answer now goes through `ESPNDashboardWithHeadlines`,
+which replaces the headlines section's items and keeps the app's Cold Hard Facts
+cell after the first story. The items print their date, so `lastModified` is put in
+the words the app's own payload used (`Sunday, December 6, 2026`), not the ISO
+date the API sends. The fetch itself runs on a background queue, with a synchronous
+request, because the board's web view is waiting on this answer.
+
+Three traps this job had, all worth remembering:
+
+1. **The news endpoint refuses the iPad's user agent.** Measured 2026-12-06: the
+   app's own (an iPad `ScoreCenter/82` UA) answers `403`, 443 B, Akamai's "Access
+   Denied"; a desktop UA answers `200`, 56 353 B. The fetch sets a desktop one,
+   the same string `capture/capture.py` uses.
+2. **The tweak's own protocol re-dials every request.** A request made by the
+   tweak goes back through `RESPNPadProtocol`, whose `dial:` builds a fresh target
+   request — so a user agent set on it was dropped before the wire. The fetch marks
+   its request with the handled key and goes straight to the edge.
+3. **`[nil rangeOfString:]` returns a zero range, not `NSNotFound`.**
+   `[ESPNStringValue(item, @"headline") lowercaseString]` is `nil` for the old
+   stories, and `location` came back `0`, which is not `NSNotFound`, so every old
+   item matched the Cold Hard Facts check and was re-inserted. The empty check has
+   to come first.
+
+Measured after the change: the dashboard answer logged 22 526 B where it logged
+25 048 B, and the Headlines panel reads "Sunday, December 6, 2026 —
+Randle, Nets to visit Giddey, Bulls" down the panel, with the Coors Light cell
+where it was (`capture/screens/scorecenter-ipad-headlines-2026-12-06.png`).

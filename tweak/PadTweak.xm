@@ -19,6 +19,14 @@
 
 static NSString *const kPadHandledKey = @"RESPNPadHandled";
 
+// The news endpoint refuses the iPad's own user agent (measured on 2026-12-06:
+// the app's `ScoreCenter/82` UA on an iPad answers 403, 443 B) and accepts a
+// desktop one, which is what the capture uses as well.
+static NSString *const kPadNewsUserAgent =
+    @"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+     "AppleWebKit/605.1.15 (KHTML, like Gecko) "
+     "Version/17.0 Safari/605.1.15";
+
 static void PadFitBoardSoon(void);
 static double PadPanelWidth(void);
 
@@ -68,6 +76,7 @@ static double PadPanelWidth(void) {
 @property (nonatomic, assign) NSUInteger candidateIndex;
 @property (nonatomic, assign) BOOL imageRetried;
 @property (nonatomic, assign) BOOL retrying;
+@property (nonatomic, assign) BOOL cancelled;
 @property (nonatomic, assign) double startedAt;
 @property (nonatomic, strong) NSURL *dialTarget;
 @property (nonatomic, assign) NSInteger pendingStatus;
@@ -114,6 +123,10 @@ static double PadPanelWidth(void) {
                                                     timeoutInterval:timeout];
     [copy setHTTPMethod:[original HTTPMethod]];
     [copy setValue:@"application/json" forHTTPHeaderField:@"Accept"];
+    // A user agent the caller set on purpose is carried over: the news endpoint
+    // refuses the app's own, so its fetch sets a desktop one and this keeps it.
+    NSString *agent = [original valueForHTTPHeaderField:@"User-Agent"];
+    if ([agent length]) [copy setValue:agent forHTTPHeaderField:@"User-Agent"];
     [NSURLProtocol setProperty:@YES forKey:kPadHandledKey inRequest:copy];
     self.pendingStatus = 0;
     self.pendingHeaders = nil;
@@ -124,6 +137,9 @@ static double PadPanelWidth(void) {
 // The app cancels a load when the view that asked for it goes away. Without this
 // the connection keeps running and calls back into a protocol that has finished.
 - (void)stopLoading {
+    // The answer may still be in flight (the news fetch below), and a client
+    // that has stopped loading must not be called back into.
+    self.cancelled = YES;
     NSURLConnection *current = self.connection;
     self.connection = nil;
     [current cancel];
@@ -207,7 +223,55 @@ static double PadPanelWidth(void) {
         [html setObject:@"text/html; charset=utf-8" forKey:@"Content-Type"];
         headers = html;
     }
+    // The board's Headlines section is frozen as well (measured on 2026-12-06:
+    // every NBA item is from July 2015), so the live news is fetched and
+    // swapped in before the board is handed over.
+    if ([asked rangeOfString:@"dashboard"].location != NSNotFound &&
+        [body length] != 0 && [ESPNLeagueInURL([[self request] URL]) length]) {
+        [self deliverDashboard:body headers:headers status:status asked:asked];
+        return;
+    }
+    [self deliverBody:body headers:headers status:status asked:asked];
+}
 
+- (void)deliverDashboard:(NSData *)dashboard headers:(NSDictionary *)headers
+                  status:(NSInteger)status asked:(NSString *)asked {
+    NSString *league = ESPNLeagueInURL([[self request] URL]);
+    NSURL *newsURL = ESPNHeadlinesNewsURL(league);
+    if (!newsURL) {
+        [self deliverBody:dashboard headers:headers status:status asked:asked];
+        return;
+    }
+    // Off the main thread: the board's web view is waiting on this answer, and
+    // the news is one small request of its own.
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        NSMutableURLRequest *request =
+            [NSMutableURLRequest requestWithURL:newsURL
+                                    cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
+                                timeoutInterval:8.0];
+        [request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
+        [request setValue:kPadNewsUserAgent forHTTPHeaderField:@"User-Agent"];
+        // Straight to the edge: this protocol would copy the header set on the
+        // request, but the user agent has to survive to the wire either way.
+        [NSURLProtocol setProperty:@YES forKey:kPadHandledKey inRequest:request];
+        NSURLResponse *response = nil;
+        NSError *error = nil;
+        NSData *news = [NSURLConnection sendSynchronousRequest:request
+                                              returningResponse:&response
+                                                          error:&error];
+        NSData *body = dashboard;
+        if ([news length] && [response isKindOfClass:[NSHTTPURLResponse class]] &&
+            [(NSHTTPURLResponse *)response statusCode] == 200)
+            body = ESPNDashboardWithHeadlines(dashboard, news, league);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self deliverBody:body headers:headers status:status asked:asked];
+        });
+    });
+}
+
+- (void)deliverBody:(NSData *)body headers:(NSDictionary *)headers
+             status:(NSInteger)status asked:(NSString *)asked {
+    if (self.cancelled) return;
     NSHTTPURLResponse *clean =
         [[NSHTTPURLResponse alloc] initWithURL:[[self request] URL]
                                     statusCode:status

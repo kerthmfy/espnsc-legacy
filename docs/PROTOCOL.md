@@ -317,6 +317,32 @@ board asks `standings/build?sport=auto` and is handed
 2026 races (Clash at Bowman Gray through Texas) under the season strip. Its scores
 come from `dashboard?sport=auto&groupId=2`, which answers `200` (64 176 B).
 
+### The iPad's headlines, 2026-12-06
+
+The iPad's board carries its headlines in the *dashboard* payload (its third
+section, `type: headlines`), and those are frozen too: measured on 2026-12-06,
+every NBA item is from July 2015 (`itemDate` `2015-07-15T22:07:43Z`). Since
+1.7.0 RE-SPNPad fetches the live news for the board's league and replaces the
+section's items with it, keeping the app's own Cold Hard Facts cell after the
+first story. An item's `lastModified` is put in the app's own words ("Sunday,
+December 6, 2026") because the cell prints it verbatim, where the site API sends
+an ISO date. Measured on the iPad: the board's payload logged 22 526 B after
+where it logged 25 048 B before, and the Headlines panel draws "Randle, Nets to
+visit Giddey, Bulls" and the rest of December 6, 2026 with the Coors Light cell
+still there (`capture/screens/scorecenter-ipad-headlines-2026-12-06.png`). Three
+things this took:
+
+* The news endpoint **refuses the iPad's user agent**: `200` with a desktop one
+  (56 353 B) and `403`, 443 B, Akamai's "Access Denied", with the app's own
+  (measured 2026-12-06), so the fetch sets a desktop one.
+* Every request the tweak makes goes back through its own protocol, which re-dials
+  a fresh request (no headers carried), so the user agent was dropped on the
+  way. The fetch marks its request handled, and goes straight to the edge.
+* A message to `nil` does not return `NSNotFound` from `rangeOfString:` but a
+  zero range, so the Cold Hard Facts check matched story items with no
+  `headline` too, and the old stories came back with them. The empty check
+  comes first.
+
 ### The iPad's standings panel, 2026-12-06
 
 That panel is a `UIWebView` of the app's, 341 pt wide in landscape (240 in

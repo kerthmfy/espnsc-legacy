@@ -10,7 +10,8 @@ Not affiliated with ESPN.
 
 - Home, the drawer and every sport's scoreboard, with team logos (signed out, the
   iPad's Home is its myESPN panel: the scores are one sport down in the drawer)
-- Headlines, from ESPN's live news
+- Headlines, from ESPN's live news, on both apps: the iPad's board
+  swaps its July 2015 payload items for the live ones
 - Videos: ESPN's live clips, and a tapped clip plays on the device
 - A game's STATS, RECAP and PREVIEW, rebuilt from ESPN's own game JSON
 - An article, rebuilt from ESPN's own story HTML

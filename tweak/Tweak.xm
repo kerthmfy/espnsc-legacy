@@ -813,49 +813,10 @@ static NSURL *ESPNAlternateSiteHostURL(NSURL *url) {
     return [NSURL URLWithString:out];
 }
 
+// The Headlines tab reads a `contents` envelope; its items are built in
+// ESPNPages.h, because the iPad's board lists the same stories.
 static NSData *ESPNHeadlinesPayload(NSData *news, NSString *refreshURL) {
-    id root = nil;
-    if ([news length]) root = [NSJSONSerialization JSONObjectWithData:news options:0 error:NULL];
-    NSArray *articles = ESPNArrayValue(root, @"articles");
-    if (![articles isKindOfClass:[NSArray class]]) articles = [NSArray array];
-
-    NSMutableArray *items = [NSMutableArray arrayWithCapacity:[articles count]];
-    for (NSDictionary *a in articles) {
-        if (![a isKindOfClass:[NSDictionary class]]) continue;
-        NSString *sid = ESPNStringValue(a, @"id");
-        NSString *text = ESPNStringValue(a, @"headline");
-        if ([text length] == 0) text = ESPNStringValue(a, @"linkText");
-        if ([text length] == 0) continue;
-        NSString *desc = ESPNStringValue(a, @"description");
-        NSString *when = ESPNStringValue(a, @"published");
-        if ([when length] == 0) when = ESPNStringValue(a, @"lastModified");
-        NSString *share = ESPNStringValue([a objectForKey:@"links"], @"web");
-        if (![share length]) share = @"";
-        if ([share length] == 0) {
-            NSDictionary *links = [a objectForKey:@"links"];
-            if ([links isKindOfClass:[NSDictionary class]]) {
-                NSDictionary *web = [links objectForKey:@"web"];
-                if ([web isKindOfClass:[NSDictionary class]]) share = ESPNStringValue(web, @"href") ?: @"";
-            }
-        }
-
-        NSMutableDictionary *item = [NSMutableDictionary dictionary];
-        [item setObject:(sid ?: @"") forKey:@"id"];
-        [item setObject:text forKey:@"linkText"];
-        [item setObject:text forKey:@"headline"];
-        [item setObject:(desc ?: @"") forKey:@"description"];
-        [item setObject:(when ?: @"") forKey:@"itemDate"];
-        [item setObject:(when ?: @"") forKey:@"lastModified"];
-        [item setObject:share forKey:@"shareURL"];
-        [item setObject:[NSDictionary dictionaryWithObjectsAndKeys:
-                         @"internal", @"type",
-                         @"story", @"format",
-                         @"", @"defaultFormat",
-                         [NSString stringWithFormat:@"storyId=%@&appsrc=sc", sid ?: @""], @"uri",
-                         @"", @"deleteUri", nil] forKey:@"link"];
-        [items addObject:item];
-    }
-
+    NSArray *items = ESPNHeadlineItems(news, nil);
     NSDictionary *payload = [NSDictionary dictionaryWithObjectsAndKeys:
         [NSArray arrayWithObject:[NSDictionary dictionaryWithObjectsAndKeys:
                                  @"itemDate", @"sort", items, @"contents", nil]], @"contents",

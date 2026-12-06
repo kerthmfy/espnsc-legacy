@@ -118,6 +118,121 @@ static NSInteger ESPNSeedOrder(id a, id b, void *context) {
     return NSOrderedSame;
 }
 
+// The board's headline cell prints `lastModified` as it arrives, and the app's
+// own payload carried "Wednesday, July 15, 2015"; the site API sends an ISO
+// date ("2026-12-06T07:04:36Z"), which would print as is. It is put in the
+// words the app's own payload used.
+static NSString *ESPNHeadlineDate(NSString *published) {
+    if ([published length] == 0) return nil;
+    static NSDateFormatter *iso = nil;
+    static NSDateFormatter *words = nil;
+    if (!iso) {
+        NSLocale *posix = [[NSLocale alloc] initWithLocaleIdentifier:@"en_US_POSIX"];
+        iso = [[NSDateFormatter alloc] init];
+        [iso setLocale:posix];
+        [iso setDateFormat:@"yyyy-MM-dd'T'HH:mm:ss'Z'"];
+        [iso setTimeZone:[NSTimeZone timeZoneWithAbbreviation:@"UTC"]];
+        words = [[NSDateFormatter alloc] init];
+        [words setLocale:[[NSLocale alloc] initWithLocaleIdentifier:@"en_US"]];
+        [words setDateFormat:@"EEEE, MMMM d, yyyy"];
+    }
+    NSDate *date = [iso dateFromString:published];
+    if (!date) {
+        [iso setDateFormat:@"yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"];
+        date = [iso dateFromString:published];
+        [iso setDateFormat:@"yyyy-MM-dd'T'HH:mm:ss'Z'"];
+    }
+    return date ? [words stringFromDate:date] : published;
+}
+
+// One headline item, in the shape both apps read: the iPhone's Headlines tab and
+// the iPad's board both list a story as `linkText`, `description`, `itemDate` and
+// a `storyId` link. Built from the site API's `articles[]`, whose headline,
+// description and published date are the live ones.
+static NSArray *ESPNHeadlineItems(NSData *news, NSString *league) {
+    id root = nil;
+    if ([news length]) root = [NSJSONSerialization JSONObjectWithData:news options:0 error:NULL];
+    NSArray *articles = ESPNArrayValue(root, @"articles");
+    if (![articles isKindOfClass:[NSArray class]]) articles = [NSArray array];
+
+    NSMutableArray *items = [NSMutableArray arrayWithCapacity:[articles count]];
+    for (NSDictionary *a in articles) {
+        if (![a isKindOfClass:[NSDictionary class]]) continue;
+        NSString *sid = ESPNStringValue(a, @"id");
+        NSString *text = ESPNStringValue(a, @"headline");
+        if ([text length] == 0) text = ESPNStringValue(a, @"linkText");
+        if ([text length] == 0) continue;
+        NSString *desc = ESPNStringValue(a, @"description");
+        NSString *when = ESPNStringValue(a, @"published");
+        if ([when length] == 0) when = ESPNStringValue(a, @"lastModified");
+        NSString *share = @"";
+        NSDictionary *web = ESPNDictValue(ESPNDictValue(a, @"links"), @"web");
+        if (web) share = ESPNStringValue(web, @"href") ?: @"";
+
+        NSMutableDictionary *item = [NSMutableDictionary dictionary];
+        [item setObject:(sid ?: @"") forKey:@"id"];
+        [item setObject:text forKey:@"linkText"];
+        [item setObject:text forKey:@"headline"];
+        [item setObject:(desc ?: @"") forKey:@"description"];
+        [item setObject:(when ?: @"") forKey:@"itemDate"];
+        [item setObject:(ESPNHeadlineDate(when) ?: when ?: @"") forKey:@"lastModified"];
+        [item setObject:share forKey:@"shareURL"];
+        if ([league length])
+            [item setObject:[NSDictionary dictionaryWithObjectsAndKeys:
+                             league, @"league", league, @"sport", nil] forKey:@"omniture"];
+        [item setObject:[NSDictionary dictionaryWithObjectsAndKeys:
+                         @"internal", @"type",
+                         @"story", @"format",
+                         @"", @"defaultFormat",
+                         [NSString stringWithFormat:@"storyId=%@&appsrc=sc", sid ?: @""], @"uri",
+                         @"", @"deleteUri", nil] forKey:@"link"];
+        [items addObject:item];
+    }
+    return items;
+}
+
+// The iPad's board carries its headlines in the dashboard payload, and those are
+// frozen too: measured on 2026-12-06, every NBA item is from July 2015
+// (`itemDate` `2015-07-15T22:07:43Z`) while the site API's news is current.
+// The headlines section's items are replaced with the live ones, and the app's
+// own Cold Hard Facts cell is kept after the first story, where it was.
+static NSData *ESPNDashboardWithHeadlines(NSData *dashboard, NSData *news, NSString *league) {
+    id root = nil;
+    if ([dashboard length])
+        root = [NSJSONSerialization JSONObjectWithData:dashboard
+                                              options:NSJSONReadingMutableContainers
+                                                error:NULL];
+    NSDictionary *board = ESPNDictValue(root, @"dashboard");
+    NSArray *sections = ESPNArrayValue(board, @"sections");
+    NSArray *live = ESPNHeadlineItems(news, league);
+    if (![sections count] || ![live count]) return dashboard;
+
+    BOOL swapped = NO;
+    for (NSDictionary *section in sections) {
+        if (![section isKindOfClass:[NSDictionary class]]) continue;
+        if ([ESPNStringValue(section, @"type") caseInsensitiveCompare:@"headlines"] != NSOrderedSame)
+            continue;
+        for (NSDictionary *sectionBody in ESPNArrayValue(section, @"contents")) {
+            if (![sectionBody isKindOfClass:[NSDictionary class]]) continue;
+            NSMutableArray *items = [NSMutableArray arrayWithArray:live];
+            for (NSDictionary *item in ESPNArrayValue(sectionBody, @"contents")) {
+                if (![item isKindOfClass:[NSDictionary class]]) continue;
+                NSString *fact = [ESPNStringValue(item, @"headline") lowercaseString];
+                // A nil message returns a zero NSRange, not NSNotFound, so the
+                // empty case is checked first or every story would match.
+                if ([fact length] == 0) continue;
+                if ([fact rangeOfString:@"cold hard facts"].location == NSNotFound) continue;
+                if ([items count] > 1) [items insertObject:item atIndex:1];
+                else [items addObject:item];
+            }
+            [(NSMutableDictionary *)sectionBody setObject:items forKey:@"contents"];
+            swapped = YES;
+        }
+    }
+    if (!swapped) return dashboard;
+    return [NSJSONSerialization dataWithJSONObject:root options:0 error:NULL];
+}
+
 // The standings tab: one block per conference, one row per team. The payload is
 // the site API's v2 standings -- children[] of conferences, each carrying its own
 // standings.entries[] with the team and its stats.

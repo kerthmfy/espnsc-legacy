@@ -18,7 +18,7 @@ RESPN_FRAMEWORKS = Foundation UIKit CoreGraphics
 # with SIGILL ("Illegal instruction: 4") before main() -- which looks exactly
 # like "the tweak never loaded" / "Substrate is broken".
 # Never drop this flag.
-RESPN_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -marm
+RESPN_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -Wno-unused-function -marm
 RESPNPad_FILES = PadTweak.xm
 RESPNPad_FRAMEWORKS = Foundation UIKit CoreGraphics
 RESPNPad_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -Wno-unused-function -marm
