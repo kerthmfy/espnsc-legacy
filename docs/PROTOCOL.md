@@ -260,6 +260,16 @@ weight. Both are gone from the iPad's screen on 2026-12-06
 The 66×66 square is still there: it is not one of the app's named classes, so
 the name walk does not find it, and it needs its own identification.
 
+Since 1.1.0 RE-SPNPad also selects the first sport in the drawer 2.5 s after the
+app's first request, with the same `selectRowAtIndexPath` a row tap makes (section
+2 is the sports list). Signed out, the app's Home is the myESPN panel, which has
+nothing to draw, so without this the app opened blank: the scores are one row down.
+Measured on the iPad on 2026-12-06: the first board, `dashboard?sport=nba`,
+answered 200 with 25 050 B and two cards drew. The log shows no `picked` line for
+that run, so the app may have restored the last sport it had open rather than
+taken the selection; the next run should clear the app's saved sport first to tell
+the two apart.
+
 ## Fallback: the keyed v1 API still answers
 
 Measured 2026-12-05, after the tables below were written. `api.espn.com` returns

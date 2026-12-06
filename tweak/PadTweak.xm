@@ -38,6 +38,7 @@ static void PadLog(NSString *method, NSString *asked, NSString *dialed,
 @property (nonatomic, strong) NSArray *candidates;
 @property (nonatomic, assign) NSUInteger candidateIndex;
 @property (nonatomic, assign) BOOL imageRetried;
+@property (nonatomic, assign) BOOL retrying;
 @property (nonatomic, assign) double startedAt;
 @property (nonatomic, strong) NSURL *dialTarget;
 @property (nonatomic, assign) NSInteger pendingStatus;
@@ -80,6 +81,34 @@ static void ESPNHidePadDeadSurfaces(void) {
     }
 }
 
+// Signed out, the iPad's Home is the myESPN panel: it has nothing to draw, so
+// the app opens blank. The scores are one row down in its drawer, and selecting
+// that row is exactly what a finger does, so the first sport is selected once
+// after launch and the app settles on a board instead.
+static void ESPNAutoPickPadSport(void) {
+    UIWindow *window = [[UIApplication sharedApplication] keyWindow];
+    if (!window) return;
+    NSMutableArray *stack = [NSMutableArray arrayWithObject:[window rootViewController]];
+    while ([stack count]) {
+        id controller = [stack lastObject];
+        [stack removeLastObject];
+        if (![controller isKindOfClass:[UIViewController class]]) continue;
+        if ([NSStringFromClass([controller class]) rangeOfString:@"MenuTableViewController"].location != NSNotFound &&
+            [controller isKindOfClass:[UITableViewController class]]) {
+            UITableView *table = [(UITableViewController *)controller tableView];
+            // Section 2 is the sports list; row 0 is the one in season first.
+            if ([table numberOfSections] > 2 && [table numberOfRowsInSection:2] > 0) {
+                [table selectRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:2]
+                                   animated:NO
+                             scrollPosition:UITableViewScrollPositionNone];
+                PadLog(@"picked", @"first sport", nil, 0, 0, 0);
+                return;
+            }
+        }
+        [stack addObjectsFromArray:[controller childViewControllers]];
+    }
+}
+
 - (void)startLoading {
     NSURLRequest *request = [self request];
     self.startedAt = [NSDate timeIntervalSinceReferenceDate];
@@ -88,6 +117,8 @@ static void ESPNHidePadDeadSurfaces(void) {
         walked = YES;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{ ESPNHidePadDeadSurfaces(); });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{ ESPNAutoPickPadSport(); });
     }
     self.candidates = ESPNCandidatesForURLPreferring([request URL], nil);
     if ([self.candidates count] == 0) {
@@ -117,15 +148,28 @@ static void ESPNHidePadDeadSurfaces(void) {
     self.connection = [NSURLConnection connectionWithRequest:copy delegate:self];
 }
 
+// The app cancels a load when the view that asked for it goes away. Without this
+// the connection keeps running and calls back into a protocol that has finished.
+- (void)stopLoading {
+    NSURLConnection *current = self.connection;
+    self.connection = nil;
+    [current cancel];
+}
+
 - (BOOL)advanceCandidate {
     if (!self.candidates || self.candidateIndex + 1 >= [self.candidates count]) return NO;
     self.candidateIndex++;
+    // Cancelling reports back as a failure; the flag makes that one report a no-op.
+    self.retrying = YES;
     [self.connection cancel];
     [self dial:[self.candidates objectAtIndex:self.candidateIndex]];
     return YES;
 }
 
+// A connection that was cancelled, or replaced by the next candidate, still
+// reports to this object. Only the current one may speak for the request.
 - (void)connection:(NSURLConnection *)connection didReceiveResponse:(NSURLResponse *)response {
+    if (connection != self.connection) return;
     if ([response isKindOfClass:[NSHTTPURLResponse class]]) {
         self.pendingStatus = [(NSHTTPURLResponse *)response statusCode];
         self.pendingHeaders = [(NSHTTPURLResponse *)response allHeaderFields];
@@ -134,6 +178,7 @@ static void ESPNHidePadDeadSurfaces(void) {
 }
 
 - (void)connection:(NSURLConnection *)connection didReceiveData:(NSData *)data {
+    if (connection != self.connection) return;
     if ([self.body length] + [data length] >
         (NSUInteger)(ESPNIsImageURL([[self request] URL]) ? 4 * 1024 * 1024 : 16 * 1024 * 1024)) {
         [self.connection cancel];
@@ -145,6 +190,7 @@ static void ESPNHidePadDeadSurfaces(void) {
 
 - (void)connection:(NSURLConnection *)connection
   didReceiveAuthenticationChallenge:(NSURLAuthenticationChallenge *)challenge {
+    if (connection != self.connection) return;
     // No page here needs an account, so a challenge is a miss like any other.
     if ([challenge previousFailureCount] == 0) {
         [[challenge sender] continueWithoutCredentialForAuthenticationChallenge:challenge];
@@ -159,6 +205,7 @@ static void ESPNHidePadDeadSurfaces(void) {
 }
 
 - (void)connectionDidFinishLoading:(NSURLConnection *)connection {
+    if (connection != self.connection) return;
     NSInteger status = self.pendingStatus ? self.pendingStatus : 200;
     // A 4xx or 5xx, or an empty body, is a miss: try the next candidate.
     if ((status >= 400 || [self.body length] == 0) && [self advanceCandidate]) return;
@@ -182,6 +229,8 @@ static void ESPNHidePadDeadSurfaces(void) {
 }
 
 - (void)connection:(NSURLConnection *)connection didFailWithError:(NSError *)error {
+    if (connection != self.connection) return;
+    if (self.retrying) { self.retrying = NO; return; }
     // A logo a busy edge dropped is asked for again once, on the other CDN name.
     NSURL *asked = [[self request] URL];
     if (!self.imageRetried && ESPNIsImageURL(asked)) {

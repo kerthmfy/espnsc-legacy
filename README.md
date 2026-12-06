@@ -8,7 +8,8 @@ Not affiliated with ESPN.
 
 ## What works
 
-- Home, the drawer and every sport's scoreboard, with team logos
+- Home, the drawer and every sport's scoreboard, with team logos (on iPad the
+  first sport is picked at launch, so the app opens on a board, not a blank panel)
 - Headlines, from ESPN's live news
 - Videos: ESPN's live clips, and a tapped clip plays on the device
 - A game's STATS, RECAP and PREVIEW, rebuilt from ESPN's own game JSON
