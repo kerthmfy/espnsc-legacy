@@ -550,6 +550,26 @@ static void PadWatchBoard(UIView *container) {
 
 // Run after each request a board makes: find the container, take its layout over
 // the first time, and fit once in case it has already laid out.
+// The Sign In button opens ESPN's login page in a web view, and that page's
+// Bootstrap.js and i18n answer -1001 on this device, so the button only leads to
+// a black screen: it is dead weight and it is hidden. The myESPN panel's sign-in
+// is the same dead end and goes with it. Both are found by class name, at every
+// board request, because the app builds its bar and its panel again on a restart.
+static void PadHideSignIn(void) {
+    UIWindow *window = [[UIApplication sharedApplication] keyWindow];
+    if (!window) return;
+    NSMutableArray *stack = [NSMutableArray arrayWithObject:window];
+    while ([stack count]) {
+        UIView *view = [stack lastObject];
+        [stack removeLastObject];
+        NSString *name = NSStringFromClass([view class]);
+        if ([name isEqualToString:@"ESPNSCNavigationBarLoginView"] ||
+            [name rangeOfString:@"AuthenticatedPanel"].location != NSNotFound)
+            [view setHidden:YES];
+        [stack addObjectsFromArray:[view subviews]];
+    }
+}
+
 static void PadFitBoardSoon(void) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
@@ -641,5 +661,10 @@ static void PadOpenOnABoard(void) {
         // The Home is chosen once the app is up, not before its drawer exists.
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{ PadOpenOnABoard(); });
+        for (int i = 0; i < 3; i++) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
+                            (int64_t)((1.0 + i * 1.5) * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{ PadHideSignIn(); });
+        }
     }
 }

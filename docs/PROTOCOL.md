@@ -825,8 +825,11 @@ width of the screen and a banner tall, ending exactly where the tab bar begins.
 
 ### Sign in
 
-The Sign In button is dead weight on the iPad, and it is not the tweak's to
-answer: it opens ESPN's own login web page in a `UIWebView`. Measured on the
+The Sign In button is dead weight on the iPad, so since 1.10.0 it is hidden,
+with the myESPN panel's own sign-in: `ESPNSCNavigationBarLoginView` and any
+`AuthenticatedPanel` are found by class name at every board request and hidden.
+It is not the tweak's to answer: it opens ESPN's own login web page in a
+`UIWebView`. Measured on the
 device on 2026-12-06: `m.espn.go.com/mobile/apps/reg/login` answers 200, and the
 page's `dcf.espn.com/.../Bootstrap.js` and `secure.espn.com/.../i18n` answer
 `-1001`, so the web view shows a black screen. The page is loaded by the web view

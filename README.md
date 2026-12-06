@@ -10,7 +10,7 @@ Not affiliated with ESPN.
 
 - Home, the drawer and every sport's scoreboard, with team logos (signed out, the
   iPad's Home is its myESPN panel, so the app opens on the NBA board instead;
-  the drawer still opens every other sport)
+  the drawer still opens every other sport, and the dead Sign In is hidden)
 - Headlines, from ESPN's live news, on both apps: the iPad's board
   swaps its July 2015 payload items for the live ones
 - Videos: ESPN's live clips, and a tapped clip plays on the device; the
