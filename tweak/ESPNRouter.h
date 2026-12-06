@@ -449,11 +449,14 @@ static NSString *ESPNSportPathForLeague(NSString *league) {
                @"soccer/eng.1",                       @"eng.1",
                @"soccer/esp.1",                       @"esp.1",
                @"soccer/esp.1",                       @"laliga",
-               // Racing: the site API has only `racing/f1`; `racing/auto`
-               // answers 200 with 56 B (empty), and the iPad asks `sport=auto`.
-               @"racing/f1",                          @"auto",
+               // Racing: the iPad's auto board is the NASCAR Cup Series
+               // (`sport=auto&groupId=2`), and `racing/nascar-premier` is its
+               // series (205 633 B of standings, Kyle Larson on top). The bare
+               // `racing/auto` and `racing/nascar` answer 200 with 56 B.
+               @"racing/nascar-premier",              @"auto",
+               @"racing/nascar-premier",              @"nascar",
+               @"racing/nascar-premier",              @"racing",
                @"racing/f1",                          @"f1",
-               @"racing/f1",                          @"racing",
                nil];
     }
     return [map objectForKey:league];

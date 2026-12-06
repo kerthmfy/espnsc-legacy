@@ -233,32 +233,48 @@ the app's own empty state, not a miss: the ESI feed it draws that panel from has
 no teams or games in its query. The panels page horizontally, which a root shell
 cannot swipe, so VIDEOS and STANDINGS on the iPad are the one thing not walked.
 
-The grey the iPad shows is a **66×66 pt square at the bottom left** of its window,
-not a band across the width (measured off the device's own screenshot on
-2026-12-06: rows 955–1023 pt are flat `#555555` from x 0 to x 66, and black from
-x 66 out). The iPad's window is 768×1024 while the app's content is a rotated
-1024×748, so 20 pt along one edge and 66 pt at the corner belong to the window,
-not to the board. Painting the window black changed nothing, so a view of the app's
-sits on top of it.
+The grey the iPad shows is a flat **768×66 pt band** at the bottom of its window
+(measured on 2026-12-06: rows 958–1023 pt are flat `#555555` from x 0 to x 767,
+under every board). It is not a view: the band is the *container's* own
+background. The tree, dumped from the device on 2026-12-06:
 
-It is **not** removed yet, and the reason is structural: the iPad app's classes
-load in bundles after a dylib is injected, so no hook on them attaches. A Logos
-hook on `ESPNSCScoreboardMicroViewContainer` never attached, a run-time hook
-taken with `method_setImplementation` on the first request never ran, and a hook
-on the app's own root controller never ran either.
+```
+ESPNSCScoreboardMicroViewContainer  {0,0}   768×960
+  ESPNSCScoreboardMicroView          {0,46}  768×848   (pager, content 1470 wide)
+    ESPNSCPanel (scores)             {0,0}   731×848
+    ESPNSCPanel (videos)             {731,0} 252×848
+    ESPNSCPanel (headlines)          {983,0} 247×848
+    ESPNSCPanel (standings)          {1230,0} 240×848
+```
+
+So the board sits 46 pt down and 66 pt up from the container's bottom: the band
+is the container showing through. It is **not** removed by a class hook: the
+iPad app's classes load in bundles after a dylib is injected, so no hook on them
+attaches (a Logos hook on `ESPNSCScoreboardMicroViewContainer` never attached,
+and a run-time hook taken with `method_setImplementation` never ran either).
+
+Instead it is fixed by frame, from the dylib's own request callbacks, because the
+container and the board are both in the window by then. Since 1.4.0 **RE-SPNPad**
+runs PadFitBoard over the window after each request the board makes (three times,
+at 0.2 s, 1.0 s and 1.8 s, because the app lays its frames out again on each tab
+change): the board and its panels (and the panel content) take the band's height,
+so the board fills the window, and the three panels take a third of the screen
+each (256 pt), laid out from the scores page's own 731, so the split view fills
+the width instead of ending 29 pt short at the right. The pager's content grows
+to 1499, and when the panels are in view the pager is put at 731, so they start
+at the screen's edge rather than 29 pt along it. Verified on the iPad on
+2026-12-06: the split view now reads VIDEOS | HEADLINES | STANDINGS at 0, 256 and
+512, and the board runs to the window's bottom.
 
 Since 1.0.0 the iPad has its own dylib, **RE-SPNPad**, filtered on
 `com.espn.ScoreCenterXL` alone, and the iPhone's **RE-SPN** is filtered on
 `com.espn.ScoreCenter` alone: one package, two dylibs, nothing answering for the
 other app. RE-SPNPad runs the same host swap for the older routes (a new
-`dashboard?sport=nba` request answered 200, 25 100 B after the split), and from
-its first request it hides the app's dead sign-in surfaces — no myESPN account
-can exist, so the **Sign In** panel and the nav bar's **SIGN IN** button are dead
-weight. Both are gone from the iPad's screen on 2026-12-06
-(`capture/screens/scorecenter-ipad-nba-split-2026-12-06.png`).
-
-The 66×66 square is still there: it is not one of the app's named classes, so
-the name walk does not find it, and it needs its own identification.
+`dashboard?sport=nba` request answered 200, 25 100 B after the split). 1.0.0 hid
+the app's dead sign-in surfaces; 1.2.0 un-hid them again, because signed out the
+myESPN panel *is* the Home, and hiding it left a flat grey screen instead of a
+screen with a sign-in. The **Sign In** panel stays, and the nav bar's **SIGN IN**
+button opens ESPN's own login page, which no longer loads (see *Sign in* below).
 
 Since 1.1.0 RE-SPNPad also selects the first sport in the drawer 2.5 s after the
 app's first request, with the same `selectRowAtIndexPath` a row tap makes (section
@@ -272,22 +288,34 @@ game's `details?sport=auto&id=202602044256` answered 200 (4 702 B),
 `standings/build` answered 200, `headlines/modules/chf` answered 200 and the team
 logos answered 200. So the app draws.
 
-That run logged no `picked` line either, so the selection the tweak makes cannot
-be shown to be the cause: the app may restore the sport it last had open. Two
-things it did show, both dead weight on the iPad: the `sz=768x66` DoubleClick ad
-slot answers `-1004`, and the `media.video-cdn.espn.com` posters answer `-1001`
-after about 6.5 s, which is the short leash working. A few
+The app does not restore the board after a hard kill: relaunched with
+`killall -9` (its process is `ScoreCenter`, not `ScoreCenterXL`), it opens on the
+myESPN panel, which signed out draws as a flat grey field — the panel's own
+content is a 0×0 `ESPNSCAuthenticatedPanel` — so a sport is picked in the drawer
+by hand. Two things the log shows are dead weight: the `sz=768x66`
+DoubleClick ad slot answers `-1004` (768×66 is exactly the band under the board,
+which PadFitBoard now fills), and the `media.video-cdn.espn.com` posters answer
+`-1001` after about 6.5 s, which is the short leash working. A few
 `teamlogos/auto/2/500/45.png`, `60.png` and `97.png` answer `404`: those racing
 series have no logo, and a tile draws without one.
 
 The auto board has no site path of its own. The iPad asks its headlines and
-standings with `sport=auto`, and `racing/auto` answers `200` with 56 B —
-`{"name":"","abbreviation":"","children":[],"seasons":{}}`, nothing to draw.
-`racing/f1` is the one racing path the site API has, and it answers `200` for both
-(`269 705` B of standings, `47 256` B of news), so since 1.3.0 `auto`, `f1` and
-`racing` are all mapped to `racing/f1`. The auto board's Standings and Headlines
-tabs are what this serves; its scores come from `dashboard`, which answers for
-`auto` as it does for any sport.
+standings with `sport=auto`, which is its **NASCAR Cup Series** board (the menu
+calls it `sport=auto&groupId=2`; the board's own title is "NASCAR Cup Ser…").
+`racing/auto`, `racing/nascar`, `racing/indycar`, `racing/formula-e` and
+`racing/nhra` all answer `200` with 56 B — `{"name":"","abbreviation":"",
+"children":[],"seasons":{}}`, nothing to draw.
+
+`racing/nascar-premier` is the Cup Series path: `205 633` B of standings, Kyle
+Larson on top, so since 1.3.0 `auto`, `nascar` and `racing` are mapped to it.
+`racing/f1` is kept as `f1` (`269 705` B of standings, Kimi Antonelli on top;
+`racing/nascar-premier/news` answers `200` with 246 B, no headlines, where
+`racing/f1/news` has 12). Measured on the iPad on 2026-12-06: with the map the
+board asks `standings/build?sport=auto` and is handed
+`site.api.espn.com/apis/v2/sports/racing/nascar-premier/standings`, `200` with
+`205 633` B where it used to time out at `-1001`, and the board draws NASCAR's
+2026 races (Clash at Bowman Gray through Texas) under the season strip. Its scores
+come from `dashboard?sport=auto&groupId=2`, which answers `200` (64 176 B).
 
 ## Fallback: the keyed v1 API still answers
 

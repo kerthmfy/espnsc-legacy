@@ -5,12 +5,19 @@
 // `headlines/modules/chf` rather than the `v3/` routes, and every one of those
 // is served unchanged by `www.espn.com`. So this dylib only has to move the
 // host name, read the body and hand it back; there is no page to rebuild.
+//
+// It also fits the board to the window, which the app does not do by itself:
+// its three panels are 739 pt wide in all, so the split view leans left, and
+// its board is 66 pt short of the container's bottom, where the dead ad slot
+// shows as a flat grey band. See PadFitBoard.
 
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import "ESPNRouter.h"
 
 static NSString *const kPadHandledKey = @"RESPNPadHandled";
+
+static void PadFitBoardSoon(void);
 
 // Every request is logged next to the app, one JSON object a line.
 static void PadLog(NSString *method, NSString *asked, NSString *dialed,
@@ -170,6 +177,11 @@ static void PadLog(NSString *method, NSString *asked, NSString *dialed,
            status, (long long)[self.body length],
            ([NSDate timeIntervalSinceReferenceDate] - self.startedAt) * 1000.0);
     self.connection = nil;
+    // A board request is the cue that the board is up or has just redrawn.
+    if ([asked rangeOfString:@"dashboard"].location != NSNotFound ||
+        [asked rangeOfString:@"standings"].location != NSNotFound ||
+        [asked rangeOfString:@"headlines"].location != NSNotFound)
+        PadFitBoardSoon();
 }
 
 - (void)connection:(NSURLConnection *)connection didFailWithError:(NSError *)error {
@@ -199,6 +211,104 @@ static void PadLog(NSString *method, NSString *asked, NSString *dialed,
 }
 
 @end
+
+// The iPad's board is laid out for a 768-pt screen but does not fill it: its
+// three panels are 252, 247 and 240 wide (739 in all, so 29 pt is left over at
+// the right of them, and the board looks pushed left), and the board is 848 tall
+// inside a 960-pt container, so 66 pt of dead ad slot shows under it. Measured
+// on the device on 2026-12-06: the board sits at y 46 in the container, the
+// panels at x 731, 983 and 1230 in a 1470-pt pager. The panels take a third of
+// the screen each, laid out from the scores page's own width, and the board and
+// its content take the slot's height. Called after every request the board
+// makes, because the app lays its frames out again on each tab change.
+static void PadFitBoard(UIView *container) {
+    UIView *micro = nil;
+    for (UIView *v in [container subviews])
+        if ([NSStringFromClass([v class]) isEqualToString:@"ESPNSCScoreboardMicroView"]) micro = v;
+    if (!micro || ![micro isKindOfClass:[UIScrollView class]]) return;
+
+    CGFloat screen = CGRectGetWidth([micro bounds]);
+    CGFloat gap = CGRectGetHeight([container bounds]) -
+                  (CGRectGetMinY([micro frame]) + CGRectGetHeight([micro frame]));
+    BOOL fill = (gap > 20 && gap < 90);
+    if (fill) {
+        CGRect f = [micro frame];
+        f.size.height += gap;
+        [micro setFrame:f];
+    }
+
+    UIView *scores = nil;
+    NSMutableArray *columns = [NSMutableArray array];
+    for (UIView *v in [micro subviews]) {
+        if ([NSStringFromClass([v class]) rangeOfString:@"ESPNSCPanel"].location == NSNotFound) continue;
+        if (CGRectGetMinX([v frame]) < 1) scores = v;
+        else [columns addObject:v];
+    }
+    if (!scores) return;
+
+    NSMutableArray *panels = [NSMutableArray arrayWithObject:scores];
+    [panels addObjectsFromArray:columns];
+    for (UIView *panel in panels) {
+        CGRect f = [panel frame];
+        if (fill) f.size.height += gap;
+        [panel setFrame:f];
+        CGFloat panelHeight = CGRectGetHeight(f);
+        for (UIView *inner in [panel subviews]) {
+            CGRect g = [inner frame];
+            if (!fill || g.size.height < panelHeight - 40) continue;
+            g.size.height += gap;
+            [inner setFrame:g];
+        }
+    }
+
+    CGFloat scoresWidth = CGRectGetWidth([scores frame]);
+    if ([columns count] != 3 || scoresWidth < screen - 100) return;
+    CGFloat column = screen / 3.0;
+    CGFloat x = scoresWidth;
+    for (UIView *panel in columns) {
+        CGRect f = [panel frame];
+        f.origin.x = x;
+        f.size.width = column;
+        [panel setFrame:f];
+        for (UIView *inner in [panel subviews]) {
+            CGRect g = [inner frame];
+            if (g.size.width < 100) continue;
+            g.size.width = column - CGRectGetMinX(g) * 2;
+            [inner setFrame:g];
+        }
+        x += column;
+    }
+    UIScrollView *scroll = (UIScrollView *)micro;
+    CGSize size = [scroll contentSize];
+    size.width = scoresWidth + screen;
+    [scroll setContentSize:size];
+    // Where the panels are in view, they start at the screen's edge, not 29 pt
+    // along it.
+    CGPoint offset = [scroll contentOffset];
+    if (offset.x > scoresWidth - 60) {
+        offset.x = scoresWidth;
+        [scroll setContentOffset:offset animated:NO];
+    }
+}
+
+static void PadFitBoardSoon(void) {
+    for (int i = 0; i < 3; i++) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((0.2 + i * 0.8) * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            UIWindow *window = [[UIApplication sharedApplication] keyWindow];
+            if (!window) return;
+            NSMutableArray *stack = [NSMutableArray arrayWithObject:window];
+            while ([stack count]) {
+                UIView *view = [stack lastObject];
+                [stack removeLastObject];
+                if ([NSStringFromClass([view class]) isEqualToString:
+                        @"ESPNSCScoreboardMicroViewContainer"])
+                    PadFitBoard(view);
+                [stack addObjectsFromArray:[view subviews]];
+            }
+        });
+    }
+}
 
 %ctor {
     @autoreleasepool {
