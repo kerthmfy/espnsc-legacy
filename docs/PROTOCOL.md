@@ -406,9 +406,13 @@ section, `type: headlines`), and those are frozen too: measured on 2026-12-06,
 every NBA item is from July 2015 (`itemDate` `2015-07-15T22:07:43Z`). Since
 1.7.0 RE-SPNPad fetches the live news for the board's league and replaces the
 section's items with it, keeping the app's own Cold Hard Facts cell after the
-first story. An item's `lastModified` is put in the app's own words ("Sunday,
-December 6, 2026") because the cell prints it verbatim, where the site API sends
-an ISO date. Measured on the iPad: the board's payload logged 22 526 B after
+first story. Four of the nine leagues' boards carry no Headlines section at all
+(measured 2026-12-06: NCAAF, NCAAM, EPL and LaLiga, where NFL, NBA, MLB, NHL
+and MLS do), and their panel would stay empty; since 1.9.7 the section is added
+in the app's own shape when it is missing. An item's `lastModified` is put in the
+app's own words ("Sunday, December 6, 2026") because the cell prints it
+verbatim, where the site API sends an ISO date. Measured on the iPad: the board's
+payload logged 22 526 B after
 where it logged 25 048 B before, and the Headlines panel draws "Randle, Nets to
 visit Giddey, Bulls" and the rest of December 6, 2026 with the Coors Light cell
 still there (`capture/screens/scorecenter-ipad-headlines-2026-12-06.png`). Three
