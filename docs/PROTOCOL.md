@@ -233,13 +233,23 @@ the app's own empty state, not a miss: the ESI feed it draws that panel from has
 no teams or games in its query. The panels page horizontally, which a root shell
 cannot swipe, so VIDEOS and STANDINGS on the iPad are the one thing not walked.
 
-In portrait the board stops 66 pt above the window's bottom and leaves a flat grey
-band: the same ad slot, one banner taller. That band is **not** removed. Its
-container is `ESPNSCScoreboardMicroViewContainer`, which only exists once the app
-has opened a sport, and it loads in a bundle after this tweak is injected: a Logos
-hook on it never attached, and a run-time hook taken with `method_setImplementation`
-on the first request never ran either (no `band` line in the log on the iPad). In
-landscape the board fills the screen, so there is no band to remove there.
+The grey the iPad shows is a **66×66 pt square at the bottom left** of its window,
+not a band across the width (measured off the device's own screenshot on
+2026-12-06: rows 955–1023 pt are flat `#555555` from x 0 to x 66, and black from
+x 66 out). The iPad's window is 768×1024 while the app's content is a rotated
+1024×748, so 20 pt along one edge and 66 pt at the corner belong to the window,
+not to the board. Painting the window black changed nothing, so a view of the app's
+sits on top of it.
+
+It is **not** removed, and nothing in this tweak can reach it: the iPad app's
+classes load in bundles after this tweak is injected, so every hook on them fails
+silently. A Logos hook on `ESPNSCScoreboardMicroViewContainer` never attached, a
+run-time hook taken with `method_setImplementation` on the first request never
+ran, and a hook on the app's own root controller (`ETRSlidingMenuViewController`,
+present in `windows`) never ran either — no `band` line ever appears in the iPad's
+log. Hiding its sign-in surfaces, which are dead weight because no myESPN account
+can exist, fails for the same reason. Removing either needs a hook on a UIKit class
+that is loaded before the app's own classes; that is the next thing to try.
 
 ## Fallback: the keyed v1 API still answers
 
