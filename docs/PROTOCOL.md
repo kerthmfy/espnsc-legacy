@@ -205,6 +205,34 @@ page served behind it is simply newer than the device's web view (see
 
 ---
 
+### iPad app 3.1.3, 2026-12-06
+
+The iPad build (`com.espn.ScoreCenterXL`, 3.1.3 build 82, ipadOS 6.1 SDK,
+`UIDeviceFamily` 2) is a different code line, and it needs nothing extra from the
+tweak: the plain host swap covers every route it asks. Measured with the tweak
+installed on an iPad 2 (iOS 6.1.3):
+
+| the app asked | result |
+|---|---|
+| `sports.espn.go.com/allsports/scorecenter/startup` | 200, 531 B |
+| `scores.espn.com/allsports/scorecenter/main` | 200, 1 008 616 B |
+| `scores.espn.com/allsports/scorecenter/dashboard?sport=nba` | 200, 25 100 B |
+| `scores.espn.com/allsports/scorecenter/standings/build?sport=nba` | 200, 4 117 B |
+| `scores.espn.com/allsports/scorecenter/headlines/modules/chf` | 200, 4 237 B |
+| eight `a.espncdn.com/.../teamlogos/nba/.../w=30` | 200 |
+| `/esi/scorecenter/feed.esi?sport=top&teams=&games=` | the ESI template redirects to `sportscenter.api.espn.com/.../scfeed`, which answers a myEvents envelope with no teams |
+
+Routes are the older ones — `dashboard` and `standings/build`, with no `v3/`
+route at all — and the classes are its own: `ETR` prefix, `ESPNSCScoreboardMicroView`,
+`ESPNSCPanel` (SCORES, VIDEOS and STANDINGS in a horizontal pager),
+`ESPNSCAuthenticatedPanel`. The iPad draws the NBA board with live finals
+(CELTICS 117 – PISTONS 103, GRIZZLIES 102 – TRAIL BLAZERS 88,
+`capture/screens/scorecenter-ipad-nba-2026-12-06.png`). Signed out, its Home is the
+myESPN panel and says "Sign in to sync your favorite Teams and Sports", which is
+the app's own empty state, not a miss: the ESI feed it draws that panel from has
+no teams or games in its query. The panels page horizontally, which a root shell
+cannot swipe, so VIDEOS and STANDINGS on the iPad are the one thing not walked.
+
 ## Fallback: the keyed v1 API still answers
 
 Measured 2026-12-05, after the tables below were written. `api.espn.com` returns

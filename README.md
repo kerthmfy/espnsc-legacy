@@ -35,7 +35,7 @@ every time it is opened.
   with your Apple ID
 - PreferenceLoader, which lists the Settings page; Cydia installs it with the package
 
-Tested on an iPhone 4S on iOS 6.1.3.
+Tested on an iPhone 4S and an iPad 2, both on iOS 6.1.3.
 
 ### Settings
 
