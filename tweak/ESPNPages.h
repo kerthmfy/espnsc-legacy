@@ -196,11 +196,25 @@ static NSArray *ESPNHeadlineItems(NSData *news, NSString *league) {
     return items;
 }
 
-// The iPad's board carries its headlines in the dashboard payload, and those are
-// frozen too: measured on 2026-12-06, every NBA item is from July 2015
-// (`itemDate` `2015-07-15T22:07:43Z`) while the site API's news is current.
-// The headlines section's items are replaced with the live ones, and the app's
-// own Cold Hard Facts cell is kept after the first story, where it was.
+// The board's video posters are on media.video-cdn.espn.com, which stopped
+// answering (measured 2026-12-06: 504 after 42 s from the desktop, -1001 after
+// 6.5 s on the device), while the same file answers on the clip API's CDN as
+// espnmedia-cdn.akamaized.net/espn/media/common/<rest> (200, 164 771 B in
+// 0.1 s). Plain http, as everywhere else here.
+static NSString *ESPNLiveVideoImage(NSString *uri) {
+    NSString *dead = @"https://media.video-cdn.espn.com/images/";
+    if ([uri length] == 0 || ![uri hasPrefix:dead]) return uri;
+    return [@"http://espnmedia-cdn.akamaized.net/espn/media/common/"
+            stringByAppendingString:[uri substringFromIndex:[dead length]]];
+}
+
+// The iPad's board carries its headlines and its videos in the dashboard
+// payload, and both have frozen on the app's side of the wire: measured on
+// 2026-12-06, every NBA headline is from July 2015 (`itemDate`
+// `2015-07-15T22:07:43Z`) and every video poster is on a host that answers
+// 504. The live news replaces the headlines section's items, the clips' posters
+// are pointed at the CDN copy, and the app's Cold Hard Facts cell is dropped:
+// its own page is a static 2015 fact, the same on every request.
 static NSData *ESPNDashboardWithHeadlines(NSData *dashboard, NSData *news, NSString *league) {
     id root = nil;
     if ([dashboard length])
@@ -209,32 +223,40 @@ static NSData *ESPNDashboardWithHeadlines(NSData *dashboard, NSData *news, NSStr
                                                 error:NULL];
     NSDictionary *board = ESPNDictValue(root, @"dashboard");
     NSArray *sections = ESPNArrayValue(board, @"sections");
-    NSArray *live = ESPNHeadlineItems(news, league);
-    if (![sections count] || ![live count]) return dashboard;
+    if (![sections count]) return dashboard;
 
-    BOOL swapped = NO;
-    for (NSDictionary *section in sections) {
-        if (![section isKindOfClass:[NSDictionary class]]) continue;
-        if ([ESPNStringValue(section, @"type") caseInsensitiveCompare:@"headlines"] != NSOrderedSame)
-            continue;
-        for (NSDictionary *sectionBody in ESPNArrayValue(section, @"contents")) {
-            if (![sectionBody isKindOfClass:[NSDictionary class]]) continue;
-            NSMutableArray *items = [NSMutableArray arrayWithArray:live];
-            for (NSDictionary *item in ESPNArrayValue(sectionBody, @"contents")) {
-                if (![item isKindOfClass:[NSDictionary class]]) continue;
-                NSString *fact = [ESPNStringValue(item, @"headline") lowercaseString];
-                // A nil message returns a zero NSRange, not NSNotFound, so the
-                // empty case is checked first or every story would match.
-                if ([fact length] == 0) continue;
-                if ([fact rangeOfString:@"cold hard facts"].location == NSNotFound) continue;
-                if ([items count] > 1) [items insertObject:item atIndex:1];
-                else [items addObject:item];
+    BOOL changed = NO;
+    NSArray *live = ESPNHeadlineItems(news, league);
+    if ([live count]) {
+        for (NSDictionary *section in sections) {
+            if (![section isKindOfClass:[NSDictionary class]]) continue;
+            if ([ESPNStringValue(section, @"type") caseInsensitiveCompare:@"headlines"] != NSOrderedSame)
+                continue;
+            for (NSDictionary *sectionBody in ESPNArrayValue(section, @"contents")) {
+                if (![sectionBody isKindOfClass:[NSDictionary class]]) continue;
+                [(NSMutableDictionary *)sectionBody setObject:live forKey:@"contents"];
+                changed = YES;
             }
-            [(NSMutableDictionary *)sectionBody setObject:items forKey:@"contents"];
-            swapped = YES;
         }
     }
-    if (!swapped) return dashboard;
+
+    // The videos' titles are live; only their posters are on the dead host.
+    for (NSDictionary *section in sections) {
+        if (![section isKindOfClass:[NSDictionary class]]) continue;
+        if ([ESPNStringValue(section, @"type") caseInsensitiveCompare:@"videos"] != NSOrderedSame)
+            continue;
+        for (NSDictionary *sectionBody in ESPNArrayValue(section, @"contents")) {
+            for (NSDictionary *item in ESPNArrayValue(sectionBody, @"contents")) {
+                NSDictionary *image = ESPNDictValue(item, @"image");
+                NSString *uri = ESPNStringValue(image, @"uri");
+                NSString *poster = ESPNLiveVideoImage(uri);
+                if (poster == uri) continue;
+                [(NSMutableDictionary *)image setObject:poster forKey:@"uri"];
+                changed = YES;
+            }
+        }
+    }
+    if (!changed) return dashboard;
     return [NSJSONSerialization dataWithJSONObject:root options:0 error:NULL];
 }
 

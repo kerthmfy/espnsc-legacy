@@ -572,3 +572,66 @@ Checked on the Mac against the story's own JSON
 no `<a>` left in it (`no links left`). On the device, the same request was
 confirmed as the one a tap makes; the reader page itself is served by the protocol
 branch above.
+
+
+## 14. The videos' posters, and the Cold Hard Facts
+
+Two questions, one measurement each.
+
+**The videos.** The board's Videos section is live — its titles, dates and clip
+ids are all current — but every tile drew black with a play button, because every
+`image.uri` is on `media.video-cdn.espn.com`:
+
+```sh
+python3 -c "import json; d=json.load(open('/tmp/dash-nba.json')); \
+a=d['dashboard']['sections'][1]['contents'][0]['contents']; print(a[0]['image']['uri'])"
+# https://media.video-cdn.espn.com/images/wsc/2026/1206/42c6…/42c6….jpg
+```
+
+That host is dead (504 after 42 s from the desktop, `-1001` after 6.5 s on the
+device), but the same file is alive on the clip API's CDN, which is where a clip's
+`thumbnail` and `posterImages` live:
+
+```sh
+curl -s "http://content.core.api.espn.com/v1/video/clips/50700028" -o /tmp/clip.json
+python3 -c "import json; v=json.load(open('/tmp/clip.json'))['videos'][0]; \
+print(v['thumbnail']); print(v['posterImages']['default']['href'])"
+# https://espnmedia-cdn.akamaized.net/espn/media/common/wsc/2026/1206/42c6…/42c6….jpg
+curl -s -o /dev/null -w '%{http_code} %{size_download} %{time_total}\n' \
+  "http://espnmedia-cdn.akamaized.net/espn/media/common/wsc/2026/1206/42c6…/42c6….jpg"
+# 200 164771 0.119679
+```
+
+The path is the same; only the host and a `/espn/media/common` prefix differ. So
+the dashboard merge points each video item at that copy — no request of its own:
+
+```objc
+static NSString *ESPNLiveVideoImage(NSString *uri) {
+    NSString *dead = @"https://media.video-cdn.espn.com/images/";
+    if ([uri length] == 0 || ![uri hasPrefix:dead]) return uri;
+    return [@"http://espnmedia-cdn.akamaized.net/espn/media/common/"
+            stringByAppendingString:[uri substringFromIndex:[dead length]]];
+}
+```
+
+Measured after: the Videos panel draws its frames
+(`capture/screens/scorecenter-ipad-videos-2026-12-06.png`), and a tapped clip
+opens `m.espn.com/general/video?vid=<id>`, which the story/clip branch of
+section 13 answers with the clip page; its `<video>` takes the HLS playlist
+(`cmp-espn.media.dssott.com/.../playlist.m3u8`, `200` over http, 2 731 B).
+
+**The Cold Hard Facts** does not refresh, and it cannot: the module's own page is
+static. Every request to `headlines/modules/chf` answers the same 4 166-B page
+with the same fact:
+
+```sh
+curl -s "http://www.espn.com/allsports/scorecenter/headlines/modules/chf?sport=nba&groupId=null" \
+  | grep -o '<p class="fact">[^<]*'
+# On Leap Day, Russell Westbrook recorded his 20th triple-double on since the start of last season…
+```
+
+The dashboard's fact item says the same kind of thing ("The Bulls' Pau Gasol scored
+his ninth career triple-double…", July 2015). There is no live source, so the cell
+is dead weight — the app's Coors Light module — and it is dropped from the board's
+Headlines section instead of being left as a 2015 ad. The panel then draws only
+live stories (`scorecenter-ipad-videos-2026-12-06.png`, the middle column).

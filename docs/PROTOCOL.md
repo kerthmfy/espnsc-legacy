@@ -317,6 +317,35 @@ board asks `standings/build?sport=auto` and is handed
 2026 races (Clash at Bowman Gray through Texas) under the season strip. Its scores
 come from `dashboard?sport=auto&groupId=2`, which answers `200` (64 176 B).
 
+### The iPad's videos and Cold Hard Facts, 2026-12-06
+
+The board's Videos section is live: its titles and dates are current and its
+links carry the clip ids. Its posters are not: every `image.uri` is on
+`media.video-cdn.espn.com`, which answers `504` after 42 s from the desktop and
+`-1001` after 6.5 s on the device, so every tile drew black with a play button.
+The same file answers on the clip API's CDN, which is where a clip's `thumbnail`
+and `posterImages` live:
+
+| asked | answers |
+|---|---|
+| `media.video-cdn.espn.com/images/wsc/2026/1206/42c6…/42c6….jpg` | `504` after 42 s |
+| `espnmedia-cdn.akamaized.net/espn/media/common/wsc/2026/1206/42c6…/42c6….jpg` | `200`, 164 771 B, 0.1 s |
+
+Since 1.9.0 RE-SPNPad points each item's `image.uri` at that copy, with the
+same host-and-prefix swap and plain http. Measured on the iPad: the Videos panel
+draws its frames (`capture/screens/scorecenter-ipad-videos-2026-12-06.png`), and a
+tapped clip opens `m.espn.com/general/video?vid=<id>`, which is answered with
+the clip page (see above), whose `<video>` takes the clip's HLS playlist
+(`cmp-espn.media.dssott.com/.../playlist.m3u8`, `200` over http, 2 731 B).
+
+The **Cold Hard Facts** cell is the app's own Coors Light module, and it is
+static: every request to `headlines/modules/chf` answers the same 4 166-B page
+with the same 2015 fact ("On Leap Day, Russell Westbrook recorded his 20th
+triple-double…"), and the dashboard's own fact item says "The Bulls' Pau Gasol
+scored his ninth career triple-double…", also from 2015. There is no live source
+for it, so it is dead weight: since 1.9.0 the item is dropped from the board's
+Headlines section, and the panel shows only live stories.
+
 ### The iPad's story and clip pages, 2026-12-06
 
 A tapped headline opens ESPN's own mobile page, not a view of the app's: the
