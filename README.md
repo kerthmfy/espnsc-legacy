@@ -39,18 +39,3 @@ loaded only into its own.
 2. Install **RE-SPN**.
 3. Open ScoreCenter.
 
-## Build
-
-Theos with the iOS 6.1 SDK. Theos does not accept paths with spaces, so
-`stage-build.sh` copies the tweak to `/tmp` first.
-
-```sh
-cd tweak
-./stage-build.sh                      # release .deb, from a space-free path
-clang -fobjc-arc -framework Foundation tests/router_test.m -o /tmp/rt && /tmp/rt
-```
-
-`-marm` is mandatory (see the Makefile): a Thumb-2 build puts even pointers in
-`__mod_init_func`, iOS 6 dyld calls them as ARM, and the app dies with SIGILL
-before `main()`. How the app talks to its old servers, and how each route is
-answered now, is in [docs/PROTOCOL.md](docs/PROTOCOL.md).
