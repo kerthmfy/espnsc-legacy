@@ -117,7 +117,7 @@ static double PadPanelWidth(void) {
     if (page) {
         self.candidates = [NSArray arrayWithObject:page];
         self.candidateIndex = 0;
-        [self dial:page];
+        [self fetchPage:page];
         return;
     }
     self.candidates = ESPNCandidatesForURLPreferring(url, nil);
@@ -127,6 +127,50 @@ static double PadPanelWidth(void) {
     }
     self.candidateIndex = 0;
     [self dial:[self.candidates objectAtIndex:0]];
+}
+
+// A story's web view asks for its page on WebThread, and a connection started
+// there timed out with -1001 after 25 s while the same URL answers in 0.7 s to
+// curl on the device. The JSON is fetched off the main thread instead, with a
+// handled request, so neither this protocol nor that run loop is in the way.
+- (void)fetchPage:(NSURL *)target {
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:target
+            cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:15.0];
+        [request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
+        [NSURLProtocol setProperty:@YES forKey:kPadHandledKey inRequest:request];
+        NSURLResponse *response = nil;
+        NSError *error = nil;
+        NSData *json = [NSURLConnection sendSynchronousRequest:request
+                                              returningResponse:&response
+                                                          error:&error];
+        NSInteger status = 0;
+        if ([response isKindOfClass:[NSHTTPURLResponse class]])
+            status = [(NSHTTPURLResponse *)response statusCode];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (self.cancelled) return;
+            // The builders answer a page even for no JSON: a reader saying the
+            // story is not available beats an error the app restarts on.
+            NSString *html = (self.pageMode == 2) ? ESPNVideoHTML(json)
+                                                  : ESPNStoryHTML(json);
+            NSData *body = [html dataUsingEncoding:NSUTF8StringEncoding];
+            NSDictionary *headers = [NSDictionary dictionaryWithObjectsAndKeys:
+                @"text/html; charset=utf-8", @"Content-Type", nil];
+            NSHTTPURLResponse *clean =
+                [[NSHTTPURLResponse alloc] initWithURL:[[self request] URL]
+                                            statusCode:200
+                                           HTTPVersion:@"HTTP/1.1"
+                                          headerFields:headers];
+            [self.client URLProtocol:self didReceiveResponse:clean
+                  cacheStoragePolicy:NSURLCacheStorageAllowed];
+            [self.client URLProtocol:self didLoadData:body];
+            [self.client URLProtocolDidFinishLoading:self];
+            PadLog([[self request] HTTPMethod], [[[self request] URL] absoluteString],
+                   [target absoluteString], (status ? status : 200),
+                   (long long)[body length],
+                   ([NSDate timeIntervalSinceReferenceDate] - self.startedAt) * 1000.0);
+        });
+    });
 }
 
 - (void)dial:(NSURL *)target {
@@ -230,18 +274,6 @@ static double PadPanelWidth(void) {
     NSString *asked = [[[self request] URL] absoluteString];
     NSData *body = self.body;
     NSDictionary *headers = self.pendingHeaders ? self.pendingHeaders : [NSDictionary dictionary];
-    // A tapped story or clip is a web view of the app's too, and the site API
-    // answers its id with the story's HTML or the clip's playlist. The page is
-    // built from that here, so a tap reads on the device instead of routing to
-    // a website that no longer answers.
-    if (self.pageMode != 0 && [body length] != 0) {
-        NSString *html = (self.pageMode == 2) ? ESPNVideoHTML(self.body)
-                                              : ESPNStoryHTML(self.body);
-        body = [html dataUsingEncoding:NSUTF8StringEncoding];
-        NSMutableDictionary *pageHeaders = [NSMutableDictionary dictionaryWithDictionary:headers];
-        [pageHeaders setObject:@"text/html; charset=utf-8" forKey:@"Content-Type"];
-        headers = pageHeaders;
-    }
     // The standings tab is a web view of the app's, and the site API answers it
     // with JSON: it drew as raw text. The page is built from that JSON here,
     // and the Content-Type is what tells the web view to draw it.

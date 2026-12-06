@@ -556,6 +556,16 @@ Two things make it a *reader* rather than another browser:
 The date is put in words too (`ESPNHeadlineDate`, the same helper the headline
 items use), because the JSON sends `2026-12-06T07:04:34Z`.
 
+One more thing the device showed: a tap's fetch timed out with `-1001` after
+25 s (`b:0`) where `curl` for the same URL answers `200`, 5 873 B in 0.7 s. The
+story's web view asks for its page on **WebThread**, and a connection started on
+that thread was never serviced by its run loop. So the JSON is fetched on a
+background queue with `sendSynchronousRequest`, the request marked handled so
+neither this protocol nor that run loop is in the way, and the page is delivered
+from the main queue — the same way the board's live news is fetched. When the
+fetch fails the reader page still says "This story is not available", because an
+error is what the app restarted on.
+
 Checked on the Mac against the story's own JSON
 (`content.core.api.espn.com/v1/sports/news/50700614`, 5 873 B): the page is
 3 985 B, with the headline, `Sunday, December 6, 2026`, and the story text with
