@@ -361,3 +361,62 @@ Then the docs: `docs/PROTOCOL.md` gained the measured iPad layout and the page,
 `README.md` says the standings draw on both apps, `tweak/control` takes the new
 version and says the same. Commit under the owner's name (see `AGENTS.md`), and
 push with the app's git tools.
+
+
+## 11. A correction from looking at the page: the seed order
+
+The first page was right except for the order: the last row was the first seed.
+The payload was the reason, not the builder:
+
+```sh
+curl -s -H 'Accept: application/json' \
+  "https://site.api.espn.com/apis/v2/sports/basketball/nba/standings" \
+  -o /tmp/nba-standings.json
+python3 - <<'PY'
+import json
+d = json.load(open('/tmp/nba-standings.json'))
+for c in d['children']:
+    for e in c['standings']['entries']:
+        st = {s['name']: s['displayValue'] for s in e['stats']}
+        print(c['name'], e['team']['abbreviation'], st['playoffSeed'],
+              st['wins'], st['losses'])
+PY
+```
+
+The payload lists **MIL (seed 15, 5-18) first** and **PHI (seed 1, 18-6) last**,
+for both conferences: it runs from the last seed to the first. `espn.com`'s own page
+runs 1 PHI, 2 MIA, 3 BOS … 15 MIL, and shows the rank in its first column.
+(The NFL and NHL payloads run the other way already, and MLB's runs by division.)
+
+So the page sorts a team table by the seed it already reads, and shows it:
+
+```objc
+static NSInteger ESPNSeedOf(id entry) {
+    NSString *seed = ESPNStatValue(ESPNArrayValue(entry, @"stats"), @"playoffSeed");
+    return [seed length] ? [seed integerValue] : NSIntegerMax;   // no seed: last
+}
+
+static NSInteger ESPNSeedOrder(id a, id b, void *context) {
+    (void)context;
+    NSInteger first = ESPNSeedOf(a), second = ESPNSeedOf(b);
+    if (first < second) return NSOrderedAscending;
+    if (first > second) return NSOrderedDescending;
+    return NSOrderedSame;
+}
+
+entries = [entries sortedArrayUsingFunction:ESPNSeedOrder context:NULL];
+```
+
+and the table gains a `#` column before the team, two digits wide at most:
+
+```html
+<th class=p>#</th><th class=n>TEAM</th><th>W</th><th>L</th><th>PCT</th><th>GB</th>
+```
+
+`th.p` is left-aligned at 8% and the team name takes 28%, so the six columns fit
+the iPad's 240-pt panel as well as the iPhone's 320-pt page. The racing table is
+untouched: its payload is already in `rank` order, and it has its own POS column.
+
+Measured after the change: Eastern Conference reads 1 PHI 18 6 .750 -, 2 MIA 14 7
+.667 2.5 … 15 MIL 5 18 .217 12.5, and Western Conference 1 SA 19 5 .792 - …
+exactly as ESPN's page does.

@@ -103,9 +103,30 @@ static NSString *ESPNStatValue(NSArray *stats, NSString *name) {
     return nil;
 }
 
+// A team entry's seed, from the `playoffSeed` stat. A payload without one sorts
+// last, so nothing is lost.
+static NSInteger ESPNSeedOf(id entry) {
+    NSString *seed = ESPNStatValue(ESPNArrayValue(entry, @"stats"), @"playoffSeed");
+    return [seed length] ? [seed integerValue] : NSIntegerMax;
+}
+
+static NSInteger ESPNSeedOrder(id a, id b, void *context) {
+    (void)context;
+    NSInteger first = ESPNSeedOf(a), second = ESPNSeedOf(b);
+    if (first < second) return NSOrderedAscending;
+    if (first > second) return NSOrderedDescending;
+    return NSOrderedSame;
+}
+
 // The standings tab: one block per conference, one row per team. The payload is
 // the site API's v2 standings -- children[] of conferences, each carrying its own
 // standings.entries[] with the team and its stats.
+//
+// The payload's own order is not the table's. Measured on 2026-12-06: the NBA
+// lists its last seed first (MIL 5-18, seeded 15, first) and its first seed last
+// (PHI 18-6, seeded 1, last), where ESPN's page runs 1 to 15; the NFL and NHL
+// run the other way. Every team table is therefore put in `playoffSeed` order,
+// with the seed in a `#` column, the way ESPN's own page shows it.
 //
 // Racing is the same shape with an athlete where a team would be: `team` is absent
 // and `athlete` carries the driver, with `rank` and `championshipPts` as the two
@@ -139,10 +160,12 @@ static NSString *ESPNStandingsHTMLWidth(NSData *json, double width) {
                       "th.n,td.n{width:60%}th:last-child,td:last-child{padding-right:8px}"
                       "</style>"];
     else
-        // Five columns on a 320 pt page: the team name takes a third, and the last
-        // column keeps clear of the edge so GB is never cut off.
-        [body appendString:@"<style>th.n,td.n{width:32%}"
-                      "th:last-child,td:last-child{padding-right:8px}</style>"];
+        // Six columns: the seed, the team, then W, L, PCT and GB. The seed is two
+        // digits at most, and the last column keeps clear of the edge so GB is
+        // never cut off.
+        [body appendString:@"<style>th.p,td.p{text-align:left;width:8%}"
+                      "th.n,td.n{width:28%}th:last-child,td:last-child{padding-right:8px}"
+                      "</style>"];
     [body appendString:@"<div class=bar>STANDINGS</div>"];
     BOOL wroteTable = NO;
     for (NSDictionary *child in children) {
@@ -158,10 +181,17 @@ static NSString *ESPNStandingsHTMLWidth(NSData *json, double width) {
             [body appendString:@"<table><tr><th class=p>POS</th><th class=n>DRIVER</th>"
                               "<th>PTS</th></tr>"];
         else
-            [body appendString:@"<table><tr><th class=n>TEAM</th><th>W</th><th>L</th>"
-                              "<th>PCT</th><th>GB</th></tr>"];
+            [body appendString:@"<table><tr><th class=p>#</th><th class=n>TEAM</th><th>W</th>"
+                              "<th>L</th><th>PCT</th><th>GB</th></tr>"];
+        // A payload with seeds is put in seed order; one without any (a league
+        // table) keeps the order it arrived in, which is the table's own.
+        if (!drivers && [entries count] &&
+            ESPNSeedOf([entries objectAtIndex:0]) != NSIntegerMax)
+            entries = [entries sortedArrayUsingFunction:ESPNSeedOrder context:NULL];
+        NSUInteger row = 0;
         for (NSDictionary *entry in entries) {
             if (![entry isKindOfClass:[NSDictionary class]]) continue;
+            row++;
             NSArray *stats = ESPNArrayValue(entry, @"stats");
             if (drivers) {
                 NSDictionary *athlete = ESPNDictValue(entry, @"athlete");
@@ -179,16 +209,19 @@ static NSString *ESPNStandingsHTMLWidth(NSData *json, double width) {
             NSString *abbr = ESPNStringValue(team, @"abbreviation");
             if ([abbr length] == 0) abbr = ESPNStringValue(team, @"shortDisplayName");
             if ([abbr length] == 0) continue;
+            NSString *seed = ESPNStatValue(stats, @"playoffSeed");
+            if ([seed length] == 0)
+                seed = [NSString stringWithFormat:@"%lu", (unsigned long)row];
             NSString *wins = ESPNStatValue(stats, @"wins");
             NSString *losses = ESPNStatValue(stats, @"losses");
             NSString *pct = ESPNStatValue(stats, @"winPercent");
             NSString *behind = ESPNStatValue(stats, @"gamesBehind");
             if ([behind length] == 0) behind = @"-";
-            [body appendFormat:@"<tr><td class=n>%@</td><td>%@</td><td>%@</td>"
-                               "<td>%@</td><td>%@</td></tr>",
-                               ESPNHTMLEscape(abbr), ESPNHTMLEscape(wins ?: @"-"),
-                               ESPNHTMLEscape(losses ?: @"-"), ESPNHTMLEscape(pct ?: @"-"),
-                               ESPNHTMLEscape(behind)];
+            [body appendFormat:@"<tr><td class=p>%@</td><td class=n>%@</td><td>%@</td>"
+                               "<td>%@</td><td>%@</td><td>%@</td></tr>",
+                               ESPNHTMLEscape(seed), ESPNHTMLEscape(abbr),
+                               ESPNHTMLEscape(wins ?: @"-"), ESPNHTMLEscape(losses ?: @"-"),
+                               ESPNHTMLEscape(pct ?: @"-"), ESPNHTMLEscape(behind)];
         }
         [body appendString:@"</table>"];
     }

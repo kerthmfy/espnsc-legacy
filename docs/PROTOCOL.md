@@ -680,6 +680,16 @@ Sign In**. It is drawn from
 `site.api.espn.com/apis/v2/sports/<sport>/standings` — one block per conference,
 one row per team, with W, L, PCT and GB read from each entry's `stats[]` by name.
 
+The rows are in `playoffSeed` order, with the seed in a `#` column, because the
+payload's own order is not ESPN's. Measured on 2026-12-06: the NBA payload lists
+its **last** seed first (MIL, 5-18, seeded 15) and its first seed last (PHI,
+18-6, seeded 1), while `espn.com/nba/standings` runs PHI, MIA, BOS, ATL, DET
+down to MIL; the NFL and NHL payloads run the other way already. An entry with no
+seed sorts last.
+
+Racing entries draw POS, DRIVER and PTS from `athlete`, `rank` and
+`championshipPts` instead (see the iPad section above).
+
 ### Logos and posters
 
 A busy edge now and then drops an image: `gb.png` answered `200` three times and
