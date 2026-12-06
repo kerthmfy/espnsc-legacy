@@ -358,6 +358,14 @@ device needs: when the clip's JSON arrives, RE-SPNPad hands its HLS to the app's
 own `MPMoviePlayerController` (the class the app already carries, measured in its
 binary) and opens it fullscreen over the page, which stays behind it.
 
+That player first showed a **black screen**, and the reason was this protocol
+itself: it intercepts every request, media included, and the AVFoundation loads a
+playlist and its segments on a thread of its own, where a connection started by
+the protocol is never serviced — the same shape as the story page's `-1001`. Since
+1.9.5 `canInitWithRequest:` passes a `.m3u8`, a `.ts` and an `.mp4` straight
+through to the device's player, untouched, like the iPhone's web view already does
+for its own media.
+
 The **Cold Hard Facts** cell is the app's own Coors Light module, and it is
 static: every request to `headlines/modules/chf` answers the same 4 166-B page
 with the same 2015 fact ("On Leap Day, Russell Westbrook recorded his 20th

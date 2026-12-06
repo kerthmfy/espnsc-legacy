@@ -95,6 +95,14 @@ static double PadPanelWidth(void) {
         return NO;
     // The inner connection must not be intercepted again, or this recurses.
     if ([NSURLProtocol propertyForKey:kPadHandledKey inRequest:request]) return NO;
+    // Media is left to the device's own player: the AVFoundation loads a
+    // playlist and its segments on a thread of its own, where a connection
+    // started by this protocol is never serviced (a story's page timed out with
+    // -1001 the same way), so a clip played black through here. A playlist, a
+    // segment and an mp4 all pass through untouched.
+    NSString *path = [[[request URL] path] lowercaseString];
+    if ([path hasSuffix:@".m3u8"] || [path hasSuffix:@".ts"] || [path hasSuffix:@".mp4"])
+        return NO;
     return YES;
 }
 

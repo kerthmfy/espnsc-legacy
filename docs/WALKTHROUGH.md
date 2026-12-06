@@ -658,6 +658,13 @@ MPMoviePlayerController *player = [[MPMoviePlayerController alloc] initWithConte
 
 `RESPNPad_FRAMEWORKS` gains `MediaPlayer` for the class.
 
+The first try played black, and the fault was the protocol's: it intercepts every
+request, media included, and the AVFoundation loads a playlist and its segments on
+a thread of its own, where a connection started by the protocol is never serviced
+— the same shape as the story page's `-1001`. So `canInitWithRequest:` now passes
+`.m3u8`, `.ts` and `.mp4` straight through, untouched, to the device's own
+player, which is what the iPhone's web view was already getting.
+
 Measured after: the Videos panel draws its frames
 (`capture/screens/scorecenter-ipad-videos-2026-12-06.png`), and a tapped clip
 opens `m.espn.com/general/video?vid=<id>`, which the story/clip branch of
