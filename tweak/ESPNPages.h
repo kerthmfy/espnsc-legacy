@@ -238,6 +238,7 @@ static NSData *ESPNDashboardWithHeadlines(NSData *dashboard, NSData *news, NSStr
     BOOL changed = NO;
     NSArray *live = ESPNHeadlineItems(news, league);
     if ([live count]) {
+        BOOL found = NO;
         for (NSDictionary *section in sections) {
             if (![section isKindOfClass:[NSDictionary class]]) continue;
             if ([ESPNStringValue(section, @"type") caseInsensitiveCompare:@"headlines"] != NSOrderedSame)
@@ -246,7 +247,21 @@ static NSData *ESPNDashboardWithHeadlines(NSData *dashboard, NSData *news, NSStr
                 if (![sectionBody isKindOfClass:[NSDictionary class]]) continue;
                 [(NSMutableDictionary *)sectionBody setObject:live forKey:@"contents"];
                 changed = YES;
+                found = YES;
             }
+        }
+        // Some boards have no Headlines section at all (measured 2026-12-06:
+        // NCAAF, NCAAM, EPL and LaLiga), and the panel would stay empty. The
+        // section is added in the app's own shape, after the others.
+        if (!found) {
+            NSDictionary *section = [NSDictionary dictionaryWithObjectsAndKeys:
+                @"headlines", @"type",
+                @"Headlines", @"header",
+                [NSArray arrayWithObject:[NSDictionary dictionaryWithObjectsAndKeys:
+                    @"itemDate", @"sort", live, @"contents", nil]], @"contents",
+                nil];
+            [(NSMutableArray *)sections addObject:section];
+            changed = YES;
         }
     }
 
